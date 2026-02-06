@@ -20,6 +20,14 @@ dependencies:
   fluttertoast: ^8.2.1
   pdf: ^3.11.3
   printing: ^5.14.2
+  shared_preferences: ^2.5.3
+  url_launcher: ^6.3.0
+  fl_chart: ^0.69.0
+  image_cropper: ^11.0.0
+  google_fonts: ^6.3.2
+  shimmer: ^3.0.0
+  rive: ^0.14.1
+  lottie: ^3.1.0
 
 dev_dependencies:
   flutter_test:
@@ -28,3 +36,7 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+
+  assets:
+    - assets/images/auth_background.png
+    - assets/animations/

@@ -17,22 +17,37 @@ class AuthService {
     required String name,
     required String dept,
     required String year,
+    required String batch,
   }) async {
-    final userCred = await _auth.createUserWithEmailAndPassword(
-      email: email,
-      password: password,
-    );
+    try {
+      final userCred = await _auth.createUserWithEmailAndPassword(
+        email: email,
+        password: password,
+      );
 
-    await _db.collection("users").doc(userCred.user!.uid).set({
-      "uid": userCred.user!.uid,
-      "email": email,
-      "role": "student",
-      "dept": dept,
-      "year": year,
-      "name": name,
-    });
+      final uid = userCred.user!.uid;
+      final studentData = {
+        "uid": uid,
+        "email": email,
+        "role": "student",
+        "department": dept,
+        "dept": dept,       // Legacy support
+        "batch": batch,
+        "name": name,
+        "admissionYear": int.tryParse(year) ?? DateTime.now().year,
+        "isProfileComplete": false,
+        "createdAt": FieldValue.serverTimestamp(),
+      };
 
-    return userCred.user;
+      // Write to collections
+      await _db.collection("users").doc(uid).set(studentData);
+      await _db.collection("students").doc(uid).set(studentData);
+
+      return userCred.user;
+    } catch (e) {
+      debugPrint("Signup error in AuthService: $e");
+      rethrow;
+    }
   }
 
   // ----------------- FACULTY CREATION (by Admin) -----------------
@@ -42,18 +57,31 @@ class AuthService {
     required String name,
     required String dept,
   }) async {
-    final userCred = await _auth.createUserWithEmailAndPassword(
-      email: email,
-      password: password,
-    );
+    try {
+      final userCred = await _auth.createUserWithEmailAndPassword(
+        email: email,
+        password: password,
+      );
 
-    await _db.collection("users").doc(userCred.user!.uid).set({
-      "uid": userCred.user!.uid,
-      "email": email,
-      "role": "faculty",
-      "dept": dept,
-      "name": name,
-    });
+      final uid = userCred.user!.uid;
+      final facultyData = {
+        "uid": uid,
+        "email": email,
+        "role": "faculty",
+        "department": dept,
+        "dept": dept,       // Legacy support
+        "name": name,
+        "isProfileComplete": false,
+        "createdAt": FieldValue.serverTimestamp(),
+      };
+
+      // Write to collections
+      await _db.collection("users").doc(uid).set(facultyData);
+      await _db.collection("faculty").doc(uid).set(facultyData);
+    } catch (e) {
+      debugPrint("Faculty creation error in AuthService: $e");
+      rethrow;
+    }
   }
 
   // ----------------- LOGIN (old logic style) -----------------

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:new_app/screens/authentication/auth_wrapper.dart';
 import 'package:new_app/screens/authentication/login_screen.dart';
 import 'package:new_app/screens/faculty_home.dart';
 import 'package:new_app/screens/viewstudents_screen.dart';  // 👈 import your screen
@@ -21,7 +22,7 @@ class MyApp extends StatelessWidget {
       theme: ThemeData(primarySwatch: Colors.blue),
 
       // first screen
-      home: const LoginScreen(),
+      home: const AuthWrapper(),
 
       // ✅ add routes here
       routes: {

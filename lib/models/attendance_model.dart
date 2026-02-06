@@ -19,9 +19,9 @@ class Attendance {
 
   factory Attendance.fromMap(Map<String, dynamic> map) {
     return Attendance(
-      subject: map["subject"],
-      totalClasses: map["totalClasses"],
-      attendedClasses: map["attendedClasses"],
+      subject: map["subject"] ?? 'Unknown',
+      totalClasses: map["totalClasses"] ?? 0,
+      attendedClasses: map["attendedClasses"] ?? 0,
     );
   }
 }
