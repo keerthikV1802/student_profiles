@@ -1,14 +1,127 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:infinite_scroll_pagination/infinite_scroll_pagination.dart';
 import 'package:intl/intl.dart';
 import '../widgets/skeleton_loader.dart';
 
-class FacultyLeaveApprovalScreen extends StatelessWidget {
+class FacultyLeaveApprovalScreen extends StatefulWidget {
   const FacultyLeaveApprovalScreen({super.key});
 
+  @override
+  State<FacultyLeaveApprovalScreen> createState() => _FacultyLeaveApprovalScreenState();
+}
+
+class _FacultyLeaveApprovalScreenState extends State<FacultyLeaveApprovalScreen> {
+  final FirebaseFirestore _db = FirebaseFirestore.instance;
+  final FirebaseAuth _auth = FirebaseAuth.instance;
+
+  // Pagination
+  static const _pageSize = 10;
+  String _selectedStatus = 'All';
+  final List<String> _statuses = ['All', 'pending', 'approved', 'rejected'];
+  final PagingController<DocumentSnapshot?, Map<String, dynamic>> _pagingController =
+      PagingController(firstPageKey: null);
+
+  @override
+  void initState() {
+    super.initState();
+    _pagingController.addPageRequestListener((pageKey) {
+      _fetchLeaveRequests(pageKey);
+    });
+  }
+
+  @override
+  void dispose() {
+    _pagingController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _fetchLeaveRequests(DocumentSnapshot? pageKey) async {
+    final user = _auth.currentUser;
+    if (user == null) {
+      _pagingController.appendLastPage([]);
+      return;
+    }
+
+    try {
+      final fetchLimit = _pageSize * 3;
+      final bool hasStatusFilter = _selectedStatus != 'All';
+
+      debugPrint('📋 [LeaveApproval] _fetchPage called | pageKey: ${pageKey != null ? "cursor" : "null (first page)"} | status=$_selectedStatus');
+
+      List<Map<String, dynamic>> filteredItems = [];
+      DocumentSnapshot? currentCursor = pageKey;
+      bool isFirestoreExhausted = false;
+      int fetchRound = 0;
+
+      while (filteredItems.length < _pageSize && !isFirestoreExhausted) {
+        fetchRound++;
+
+        Query query = _db.collection('faculty').doc(user.uid).collection('leave_requests');
+        query = query.orderBy('requestedAt', descending: true).limit(fetchLimit);
+
+        if (currentCursor != null) {
+          query = query.startAfterDocument(currentCursor);
+        }
+
+        final snapshot = await query.get();
+
+        debugPrint('📋 [LeaveApproval] Round $fetchRound: fetched ${snapshot.docs.length} docs (limit=$fetchLimit)');
+
+        if (snapshot.docs.isEmpty) {
+          isFirestoreExhausted = true;
+          break;
+        }
+
+        if (snapshot.docs.length < fetchLimit) {
+          isFirestoreExhausted = true;
+        }
+
+        currentCursor = snapshot.docs.last;
+
+        for (final doc in snapshot.docs) {
+          final data = doc.data() as Map<String, dynamic>;
+          data['__docId'] = doc.id; // Stash doc ID for card actions
+
+          // Status filter (case-insensitive)
+          if (hasStatusFilter) {
+            final status = (data['status'] ?? 'pending').toString().toLowerCase();
+            if (status != _selectedStatus.toLowerCase()) continue;
+          }
+
+          filteredItems.add(data);
+        }
+
+        debugPrint('📋 [LeaveApproval] Round $fetchRound: after filter => ${filteredItems.length} matched | exhausted=$isFirestoreExhausted');
+
+        if (!hasStatusFilter) break;
+
+        if (fetchRound >= 5) {
+          isFirestoreExhausted = true;
+          break;
+        }
+      }
+
+      debugPrint('📋 [LeaveApproval] Final: ${filteredItems.length} items | isLastPage=$isFirestoreExhausted');
+
+      if (isFirestoreExhausted) {
+        _pagingController.appendLastPage(filteredItems);
+      } else {
+        final pageItems = filteredItems.length > _pageSize
+            ? filteredItems.sublist(0, _pageSize)
+            : filteredItems;
+        _pagingController.appendPage(pageItems, currentCursor);
+      }
+    } catch (error) {
+      debugPrint('❌ [LeaveApproval] _fetchPage error: $error');
+      _pagingController.error = error;
+    }
+  }
+
   Future<void> _respondToLeave(BuildContext context, String requestId, String studentId, String status, Map<String, dynamic> data) async {
-    final user = FirebaseAuth.instance.currentUser;
+    final user = _auth.currentUser;
     if (user == null) return;
 
     final TextEditingController responseController = TextEditingController();
@@ -133,26 +246,25 @@ class FacultyLeaveApprovalScreen extends StatelessWidget {
         }
 
         // 1. Prepare references
-        final facultyRef = FirebaseFirestore.instance
+        final facultyRef = _db
             .collection("faculty")
             .doc(user.uid)
             .collection("leave_requests")
             .doc(requestId);
             
-        final studentRef = FirebaseFirestore.instance
+        final studentRef = _db
             .collection("students")
             .doc(studentId)
             .collection("leave_requests")
             .doc(requestId);
 
-        final batch = FirebaseFirestore.instance.batch();
+        final batch = _db.batch();
 
         final updateData = {
           "status": status,
           "response": result,
           "viewed": true,
           "respondedAt": FieldValue.serverTimestamp(),
-          // include department if missing in the doc to fix existing history issues
           if (data['department'] != null) "department": data['department'],
         };
 
@@ -167,9 +279,10 @@ class FacultyLeaveApprovalScreen extends StatelessWidget {
 
         await batch.commit();
 
-        // Note: The global "approved_leaves" write is removed in favor of Collection Group Queries.
-        // This batch ensures the history is synchronized in both locations.
+        debugPrint('✅ [LeaveApproval] Leave $requestId updated to $status');
 
+        // Refresh pagination to reflect status change
+        _pagingController.refresh();
 
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -189,80 +302,183 @@ class FacultyLeaveApprovalScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final user = FirebaseAuth.instance.currentUser;
+    final user = _auth.currentUser;
 
     if (user == null) return const Scaffold(body: Center(child: Text("Not logged in")));
 
     return Scaffold(
-      backgroundColor: Colors.grey.shade50,
-      appBar: AppBar(
-        title: const Text("Leave Requests", style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: -0.5)),
-        backgroundColor: Colors.white,
-        foregroundColor: Colors.indigo.shade900,
-        elevation: 0,
-        centerTitle: false,
-        actions: [
-          Container(
-            margin: const EdgeInsets.only(right: 16),
-            child: CircleAvatar(
-              backgroundColor: Colors.indigo.shade50,
-              radius: 18,
-              child: Icon(Icons.history_toggle_off_rounded, color: Colors.indigo.shade700, size: 20),
+      backgroundColor: const Color(0xFFF8FAFC),
+      body: CustomScrollView(
+        slivers: [
+          // Premium Gradient Header
+          SliverAppBar(
+            expandedHeight: 150,
+            floating: false,
+            pinned: true,
+            backgroundColor: const Color(0xFF00695C),
+            leading: IconButton(
+              icon: const Icon(Icons.arrow_back_ios_rounded, color: Colors.white),
+              onPressed: () => Navigator.pop(context),
             ),
-          )
-        ],
-      ),
-      body: StreamBuilder<QuerySnapshot>(
-        stream: FirebaseFirestore.instance
-            .collection("faculty")
-            .doc(user.uid)
-            .collection("leave_requests")
-            .orderBy("requestedAt", descending: true)
-            .snapshots(),
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return ListView.builder(
-              padding: const EdgeInsets.all(16),
-              itemCount: 5,
-              itemBuilder: (_, __) => const SkeletonListTile(),
-            );
-          }
-          if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-            return Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(24),
-                    decoration: BoxDecoration(
-                      color: Colors.indigo.shade50,
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(Icons.auto_awesome_motion_rounded, size: 64, color: Colors.indigo.shade200),
+            flexibleSpace: FlexibleSpaceBar(
+              background: Container(
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [Color(0xFF00695C), Color(0xFF00897B), Color(0xFF26A69A)],
                   ),
-                  const SizedBox(height: 24),
-                  Text("All Caught Up!", 
-                      style: TextStyle(color: Colors.indigo.shade900, fontSize: 20, fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 8),
-                  Text("No pending leave requests to review.", 
-                      style: TextStyle(color: Colors.grey.shade500, fontSize: 14)),
-                ],
+                ),
+                child: SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(56, 20, 20, 16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        Text(
+                          "Leave Requests",
+                          style: GoogleFonts.outfit(
+                            fontSize: 26,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.white,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          "Review and manage student leave requests",
+                          style: GoogleFonts.outfit(fontSize: 14, color: Colors.white70),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
-            );
-          }
+            ),
+          ),
 
-          final requests = snapshot.data!.docs;
+          // Status Filter Chips
+          SliverToBoxAdapter(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: SizedBox(
+                height: 36,
+                child: ListView.builder(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: _statuses.length,
+                  itemBuilder: (context, index) {
+                    final status = _statuses[index];
+                    final isSelected = _selectedStatus == status;
+                    final Color chipColor = status == 'approved'
+                        ? Colors.teal
+                        : status == 'rejected'
+                            ? Colors.redAccent
+                            : status == 'pending'
+                                ? Colors.amber
+                                : const Color(0xFF00695C);
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: FilterChip(
+                        selected: isSelected,
+                        label: Text(
+                          status == 'All' ? 'All' : status[0].toUpperCase() + status.substring(1),
+                          style: GoogleFonts.outfit(fontSize: 12),
+                        ),
+                        selectedColor: chipColor,
+                        checkmarkColor: Colors.white,
+                        labelStyle: TextStyle(color: isSelected ? Colors.white : Colors.grey.shade700),
+                        backgroundColor: Colors.grey.shade100,
+                        onSelected: (_) {
+                          setState(() => _selectedStatus = status);
+                          debugPrint('🔍 [LeaveApproval] Status filter changed: $_selectedStatus');
+                          _pagingController.refresh();
+                        },
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
 
-          return ListView.builder(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-            itemCount: requests.length,
-            itemBuilder: (context, index) {
-              final req = requests[index];
-              final data = req.data() as Map<String, dynamic>;
-              return _buildLeaveCard(context, req.id, data);
-            },
-          );
-        },
+          // Paginated Leave List
+          PagedSliverList<DocumentSnapshot?, Map<String, dynamic>>(
+            pagingController: _pagingController,
+            builderDelegate: PagedChildBuilderDelegate<Map<String, dynamic>>(
+              itemBuilder: (context, data, index) {
+                final docId = data['__docId'] ?? '';
+                return Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: _buildLeaveCard(context, docId, data),
+                );
+              },
+              firstPageProgressIndicatorBuilder: (_) => Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  children: List.generate(5, (_) => const Padding(
+                    padding: EdgeInsets.only(bottom: 12),
+                    child: SkeletonListTile(),
+                  )),
+                ),
+              ),
+              newPageProgressIndicatorBuilder: (_) => const Center(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: CircularProgressIndicator(),
+                ),
+              ),
+              noItemsFoundIndicatorBuilder: (_) => Center(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 80),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(24),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF00695C).withOpacity(0.1),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(Icons.event_available_rounded, size: 64, color: const Color(0xFF00695C).withOpacity(0.5)),
+                      ),
+                      const SizedBox(height: 24),
+                      Text("All Caught Up!",
+                          style: GoogleFonts.outfit(color: Colors.grey.shade800, fontSize: 20, fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 8),
+                      Text(_selectedStatus == 'All' 
+                          ? "No pending leave requests to review."
+                          : "No ${_selectedStatus} leave requests found.",
+                          style: GoogleFonts.outfit(color: Colors.grey.shade500, fontSize: 14)),
+                    ],
+                  ),
+                ),
+              ),
+              firstPageErrorIndicatorBuilder: (_) => Center(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 80),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.error_outline_rounded, size: 64, color: Colors.red.shade300),
+                      const SizedBox(height: 16),
+                      Text("Error loading requests", style: GoogleFonts.outfit(color: Colors.red.shade700, fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 16),
+                      ElevatedButton.icon(
+                        onPressed: () => _pagingController.retryLastFailedRequest(),
+                        icon: const Icon(Icons.refresh_rounded),
+                        label: const Text("Retry"),
+                        style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF00695C)),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+
+          // Bottom padding
+          const SliverToBoxAdapter(child: SizedBox(height: 24)),
+        ],
       ),
     );
   }
@@ -284,7 +500,7 @@ class FacultyLeaveApprovalScreen extends StatelessWidget {
         borderRadius: BorderRadius.circular(24),
         boxShadow: [
           BoxShadow(
-            color: Colors.indigo.shade900.withOpacity(0.04),
+            color: Colors.teal.shade900.withOpacity(0.04),
             blurRadius: 24,
             offset: const Offset(0, 8),
           ),
@@ -333,7 +549,7 @@ class FacultyLeaveApprovalScreen extends StatelessWidget {
                         height: 48,
                         decoration: BoxDecoration(
                           gradient: LinearGradient(
-                            colors: [Colors.indigo.shade400, Colors.indigo.shade700],
+                            colors: [Colors.teal.shade400, Colors.teal.shade700],
                             begin: Alignment.topLeft,
                             end: Alignment.bottomRight,
                           ),
@@ -352,7 +568,7 @@ class FacultyLeaveApprovalScreen extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(data['studentName'] ?? "Unknown", 
-                                 style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: Colors.indigo.shade900)),
+                                 style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: Colors.teal.shade900)),
                             Text("${data['registerNo'] ?? 'Reg ID N/A'} • ${data['department'] ?? 'Dept N/A'}", 
                                  style: TextStyle(color: Colors.grey.shade600, fontSize: 13, fontWeight: FontWeight.w500)),
                           ],
@@ -384,7 +600,7 @@ class FacultyLeaveApprovalScreen extends StatelessWidget {
                             const SizedBox(height: 4),
                             Text(
                               fromDate != null && toDate != null ? "${toDate.difference(fromDate).inDays + 1}" : "0",
-                              style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16, color: Colors.indigo.shade900),
+                              style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16, color: Colors.teal.shade900),
                             ),
                           ],
                         ),
@@ -399,7 +615,7 @@ class FacultyLeaveApprovalScreen extends StatelessWidget {
                       style: TextStyle(color: Colors.grey.shade500, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 1)),
                   const SizedBox(height: 8),
                   Text(data['reason'] ?? "No reason provided", 
-                      style: TextStyle(fontSize: 14, color: Colors.indigo.shade900, height: 1.4, fontWeight: FontWeight.w500)),
+                      style: TextStyle(fontSize: 14, color: Colors.teal.shade900, height: 1.4, fontWeight: FontWeight.w500)),
                   
                   // Faculty Remark if responded
                   if (!isPending && data['response'] != null && data['response'].isNotEmpty) ...[
@@ -408,22 +624,22 @@ class FacultyLeaveApprovalScreen extends StatelessWidget {
                       width: double.infinity,
                       padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
-                        color: Colors.indigo.shade50.withOpacity(0.5),
+                        color: Colors.teal.shade50.withOpacity(0.5),
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: Colors.indigo.shade100.withOpacity(0.5)),
+                        border: Border.all(color: Colors.teal.shade100.withOpacity(0.5)),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Row(
                             children: [
-                              Icon(Icons.rate_review_rounded, size: 14, color: Colors.indigo.shade400),
+                              Icon(Icons.rate_review_rounded, size: 14, color: Colors.teal.shade400),
                               const SizedBox(width: 8),
-                              Text("YOUR REMARK", style: TextStyle(color: Colors.indigo.shade700, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 1)),
+                              Text("YOUR REMARK", style: TextStyle(color: Colors.teal.shade700, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 1)),
                             ],
                           ),
                           const SizedBox(height: 8),
-                          Text(data['response'], style: TextStyle(fontSize: 13, color: Colors.indigo.shade900, fontStyle: FontStyle.italic)),
+                          Text(data['response'], style: TextStyle(fontSize: 13, color: Colors.teal.shade900, fontStyle: FontStyle.italic)),
                         ],
                       ),
                     ),
@@ -450,7 +666,7 @@ class FacultyLeaveApprovalScreen extends StatelessWidget {
                           child: ElevatedButton(
                             onPressed: () => _respondToLeave(context, reqId, data['studentId'], "approved", data),
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: Colors.indigo.shade700,
+                              backgroundColor: Colors.teal.shade700,
                               foregroundColor: Colors.white,
                               padding: const EdgeInsets.symmetric(vertical: 16),
                               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -478,7 +694,7 @@ class FacultyLeaveApprovalScreen extends StatelessWidget {
         const SizedBox(height: 4),
         Text(
           date != null ? DateFormat('MMM d').format(date) : "??",
-          style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16, color: Colors.indigo.shade900),
+          style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16, color: Colors.teal.shade900),
         ),
       ],
     );

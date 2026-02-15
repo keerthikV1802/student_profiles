@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:google_fonts/google_fonts.dart';
 import '../../models/academic_performance_model.dart';
 import '../../services/log_audit.dart';
 import '../../widgets/skeleton_loader.dart';
@@ -257,119 +258,180 @@ class _AcademicPerformanceScreenState extends State<AcademicPerformanceScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: const Color(0xFFFFFDF5),
       appBar: AppBar(
-        title: const Text("Academics"),
+        title: Text("Academics", style: GoogleFonts.outfit(color: Colors.black87, fontWeight: FontWeight.bold, fontSize: 20)),
+        backgroundColor: const Color(0xFFFFEB3B),
+        elevation: 0,
+        iconTheme: const IconThemeData(color: Colors.black87),
       ),
-      floatingActionButton: FloatingActionButton(
+      floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _showEntryDialog(),
-        backgroundColor: Colors.teal,
-        child: const Icon(Icons.add, color: Colors.white),
+        backgroundColor: const Color(0xFFF9A825),
+        icon: const Icon(Icons.add_rounded, color: Colors.black87),
+        label: Text("Add Subject", style: GoogleFonts.outfit(color: Colors.black87, fontWeight: FontWeight.w600)),
       ),
-      body: Column(
-        children: [
-          // Semester Selector at top of body
-          Padding(
-            padding: const EdgeInsets.all(16.0),
-            child: DropdownButtonFormField<String>(
-              value: _selectedSemester,
-              decoration: InputDecoration(
-                labelText: "Select Semester",
-                prefixIcon: const Icon(Icons.calendar_month),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                filled: true,
-                fillColor: Colors.grey[100],
-              ),
-              items: _semesters.map((s) => DropdownMenuItem(value: s, child: Text(s))).toList(),
-              onChanged: (val) {
-                setState(() => _selectedSemester = val!);
-              },
-            ),
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFFFFF8E1), Color(0xFFFFFDF5)],
+            stops: [0.0, 0.3],
           ),
-          
-          Expanded(
-            child: StreamBuilder<QuerySnapshot>(
-              stream: _firestore
-                  .collection("students")
-                  .doc(widget.studentId)
-                  .collection("semesters")
-                  .doc(_selectedSemester)
-                  .collection("academicPerformance")
-                  .snapshots(),
-              builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting) {
-                  return ListView.builder(
-                    itemCount: 5,
-                    itemBuilder: (_, __) => const SkeletonListTile(),
-                  );
-                }
-                if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-                  return Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.assignment_late_outlined, size: 60, color: Colors.grey[400]),
-                        const SizedBox(height: 16),
-                        Text(
-                          "No academic records for $_selectedSemester.",
-                          style: TextStyle(color: Colors.grey[600], fontSize: 16),
-                        ),
-                      ],
-                    ),
-                  );
-                }
-
-                final entries = snapshot.data!.docs.map((doc) {
-                  return AcademicPerformance.fromMap(doc.data() as Map<String, dynamic>, doc.id);
-                }).toList();
-
-                return ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 80), // Pad for FAB
-                  itemCount: entries.length,
-                  itemBuilder: (context, index) {
-                    final entry = entries[index];
-                    return Card(
-                      elevation: 2,
-                      margin: const EdgeInsets.only(bottom: 16),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        ),
+        child: Column(
+          children: [
+            // Premium Semester Selector
+            Container(
+              margin: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                boxShadow: [
+                  BoxShadow(color: Colors.amber.withOpacity(0.12), blurRadius: 16, offset: const Offset(0, 4), spreadRadius: 2),
+                ],
+                border: Border.all(color: const Color(0xFFFFEB3B).withOpacity(0.3)),
+              ),
+              child: DropdownButtonFormField<String>(
+                value: _selectedSemester,
+                decoration: InputDecoration(
+                  labelText: "Select Semester",
+                  labelStyle: GoogleFonts.outfit(color: Colors.grey.shade600),
+                  prefixIcon: Icon(Icons.calendar_month_rounded, color: Colors.amber.shade700),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)),
+                  focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFF9A825), width: 2)),
+                  filled: true,
+                  fillColor: const Color(0xFFFFFDF5),
+                ),
+                style: GoogleFonts.outfit(color: Colors.black87, fontSize: 14),
+                items: _semesters.map((s) => DropdownMenuItem(value: s, child: Text(s))).toList(),
+                onChanged: (val) {
+                  setState(() => _selectedSemester = val!);
+                },
+              ),
+            ),
+            
+            Expanded(
+              child: StreamBuilder<QuerySnapshot>(
+                stream: _firestore
+                    .collection("students")
+                    .doc(widget.studentId)
+                    .collection("semesters")
+                    .doc(_selectedSemester)
+                    .collection("academicPerformance")
+                    .snapshots(),
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState == ConnectionState.waiting) {
+                    return ListView.builder(
+                      itemCount: 5,
+                      itemBuilder: (_, __) => const SkeletonListTile(),
+                    );
+                  }
+                  if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
+                    return Center(
                       child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          ListTile(
-                            leading: CircleAvatar(
-                              backgroundColor: Colors.teal[50],
-                              child: Text("${index + 1}", style: TextStyle(color: Colors.teal[700], fontWeight: FontWeight.bold)),
+                          Container(
+                            padding: const EdgeInsets.all(20),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFF8E1),
+                              shape: BoxShape.circle,
+                              boxShadow: [BoxShadow(color: Colors.amber.withOpacity(0.15), blurRadius: 20, spreadRadius: 4)],
                             ),
-                            title: Text(entry.subjectName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
-                            subtitle: Text("Faculty: ${entry.facultyName}"),
-                            trailing: isFacultyOrAdmin
-                                ? IconButton(
-                                    icon: const Icon(Icons.edit, color: Colors.blue),
-                                    onPressed: () => _showEntryDialog(entry),
-                                  )
-                                : const Icon(Icons.lock_outline, color: Colors.grey, size: 20),
+                            child: Icon(Icons.school_outlined, size: 48, color: Colors.amber.shade600),
                           ),
-                          const Divider(height: 1),
-                          Padding(
-                            padding: const EdgeInsets.all(16.0),
-                            child: Column(
-                              children: [
-                                _buildDataRow("Internal Marks", "UT1: ${entry.ut1} | UT2: ${entry.ut2} | UT3: ${entry.ut3} | UT4: ${entry.ut4} | UT5: ${entry.ut5}"),
-                                const SizedBox(height: 8),
-                                _buildDataRow("Assessments", "Seminar: ${entry.seminar} | Case Study: ${entry.caseStudy} | Project: ${entry.miniProject}"),
-                                const SizedBox(height: 8),
-                                _buildDataRow("Final Attendance", "${entry.attendancePercentage}%", isHighlighted: true),
-                              ],
-                            ),
-                          ),
+                          const SizedBox(height: 20),
+                          Text("No academic records", style: GoogleFonts.outfit(fontSize: 18, fontWeight: FontWeight.w600, color: Colors.grey.shade700)),
+                          const SizedBox(height: 6),
+                          Text("for $_selectedSemester", style: GoogleFonts.outfit(fontSize: 14, color: Colors.grey.shade500)),
                         ],
                       ),
                     );
-                  },
-                );
-              },
+                  }
+
+                  final entries = snapshot.data!.docs.map((doc) {
+                    return AcademicPerformance.fromMap(doc.data() as Map<String, dynamic>, doc.id);
+                  }).toList();
+
+                  return ListView.builder(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 80),
+                    itemCount: entries.length,
+                    itemBuilder: (context, index) {
+                      final entry = entries[index];
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 14),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(16),
+                          boxShadow: [
+                            BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 12, offset: const Offset(0, 4), spreadRadius: 1),
+                          ],
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(16),
+                          child: Container(
+                            decoration: const BoxDecoration(
+                              border: Border(left: BorderSide(color: Color(0xFFF9A825), width: 4)),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                ListTile(
+                                  leading: Container(
+                                    width: 40, height: 40,
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFFFF8E1),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    alignment: Alignment.center,
+                                    child: Text("${index + 1}", style: GoogleFonts.outfit(color: Colors.amber.shade900, fontWeight: FontWeight.bold, fontSize: 16)),
+                                  ),
+                                  title: Text(entry.subjectName, style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 16)),
+                                  subtitle: Text("Faculty: ${entry.facultyName}", style: GoogleFonts.outfit(color: Colors.grey.shade600, fontSize: 13)),
+                                  trailing: isFacultyOrAdmin
+                                      ? Container(
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFFFF8E1),
+                                            borderRadius: BorderRadius.circular(8),
+                                          ),
+                                          child: IconButton(
+                                            icon: Icon(Icons.edit_rounded, color: Colors.amber.shade800, size: 18),
+                                            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                                            padding: EdgeInsets.zero,
+                                            onPressed: () => _showEntryDialog(entry),
+                                          ),
+                                        )
+                                      : Icon(Icons.lock_outline, color: Colors.grey.shade400, size: 18),
+                                ),
+                                Divider(color: Colors.grey.shade200, height: 1),
+                                Padding(
+                                  padding: const EdgeInsets.all(16),
+                                  child: Column(
+                                    children: [
+                                      _buildDataRow("Internal Marks", "UT1: ${entry.ut1} | UT2: ${entry.ut2} | UT3: ${entry.ut3} | UT4: ${entry.ut4} | UT5: ${entry.ut5}"),
+                                      const SizedBox(height: 10),
+                                      _buildDataRow("Assessments", "Seminar: ${entry.seminar} | Case Study: ${entry.caseStudy} | Project: ${entry.miniProject}"),
+                                      const SizedBox(height: 10),
+                                      _buildDataRow("Final Attendance", "${entry.attendancePercentage}%", isHighlighted: true),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  );
+                },
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -382,9 +444,9 @@ class _AcademicPerformanceScreenState extends State<AcademicPerformanceScreen> {
           width: 100,
           child: Text(
             label,
-            style: TextStyle(
+            style: GoogleFonts.outfit(
               fontWeight: FontWeight.w500,
-              color: Colors.grey[600],
+              color: Colors.grey.shade600,
               fontSize: 13,
             ),
           ),
@@ -392,9 +454,9 @@ class _AcademicPerformanceScreenState extends State<AcademicPerformanceScreen> {
         Expanded(
           child: Text(
             value,
-            style: TextStyle(
+            style: GoogleFonts.outfit(
               fontWeight: isHighlighted ? FontWeight.bold : FontWeight.normal,
-              color: isHighlighted ? Colors.teal[700] : Colors.black87,
+              color: isHighlighted ? Colors.amber[800] : Colors.black87,
               fontSize: 13,
             ),
           ),

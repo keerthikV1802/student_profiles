@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:image_cropper/image_cropper.dart';
 
@@ -53,9 +54,7 @@ class _FacultyProfileScreenState extends State<FacultyProfileScreen> {
 
   Future<void> _pickImage() async {
     final picker = ImagePicker();
-    final pickedFile = await picker.pickImage(
-      source: ImageSource.gallery, 
-    );
+    final pickedFile = await picker.pickImage(source: ImageSource.gallery);
 
     if (pickedFile != null) {
       final croppedFile = await ImageCropper().cropImage(
@@ -63,14 +62,12 @@ class _FacultyProfileScreenState extends State<FacultyProfileScreen> {
         uiSettings: [
           AndroidUiSettings(
             toolbarTitle: 'Crop Image',
-            toolbarColor: Colors.blue,
+            toolbarColor: const Color(0xFF00695C),
             toolbarWidgetColor: Colors.white,
             initAspectRatio: CropAspectRatioPreset.square,
             lockAspectRatio: true,
           ),
-          IOSUiSettings(
-            title: 'Crop Image',
-          ),
+          IOSUiSettings(title: 'Crop Image'),
         ],
         maxWidth: 512,
         maxHeight: 512,
@@ -79,9 +76,7 @@ class _FacultyProfileScreenState extends State<FacultyProfileScreen> {
 
       if (croppedFile != null) {
         final bytes = await File(croppedFile.path).readAsBytes();
-        setState(() {
-          _base64Image = base64Encode(bytes);
-        });
+        setState(() => _base64Image = base64Encode(bytes));
       }
     }
   }
@@ -91,13 +86,20 @@ class _FacultyProfileScreenState extends State<FacultyProfileScreen> {
     showDialog(
       context: context,
       builder: (_) => Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Image.memory(imageBytes),
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text("Close"),
+            ClipRRect(
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+              child: Image.memory(imageBytes),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: Text("Close", style: GoogleFonts.outfit(color: const Color(0xFF00695C))),
+              ),
             ),
           ],
         ),
@@ -135,10 +137,17 @@ class _FacultyProfileScreenState extends State<FacultyProfileScreen> {
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text("Profile updated successfully!"),
-            backgroundColor: Colors.green,
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(Icons.check_circle_rounded, color: Colors.white),
+                const SizedBox(width: 8),
+                Text("Profile updated!", style: GoogleFonts.outfit()),
+              ],
+            ),
+            backgroundColor: const Color(0xFF00695C),
             behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
           ),
         );
       }
@@ -156,125 +165,181 @@ class _FacultyProfileScreenState extends State<FacultyProfileScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.grey.shade50,
-      appBar: AppBar(
-        title: const Text("My Profile", style: TextStyle(fontWeight: FontWeight.bold)),
-        backgroundColor: Colors.white,
-        foregroundColor: Colors.blueGrey.shade900,
-        elevation: 0,
-        actions: [
-          TextButton(
-            onPressed: isSaving ? null : saveProfile,
-            child: isSaving
-                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Text("SAVE", style: TextStyle(fontWeight: FontWeight.bold)),
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
+      backgroundColor: const Color(0xFFF8FAFC),
       body: isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : SingleChildScrollView(
-              padding: const EdgeInsets.all(24),
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  children: [
-                    // Header Section
-                    _buildHeader(),
-                    const SizedBox(height: 32),
-
-                    // Info Section
-                    _buildSectionTitle("Personal Information"),
-                    _buildCard([
-                      _buildTextField(
-                        controller: nameController,
-                        label: "Full Name",
-                        icon: Icons.person_outline,
-                        validator: (v) => v!.isEmpty ? "Enter your name" : null,
+          ? const Center(child: CircularProgressIndicator(color: Color(0xFF00695C)))
+          : CustomScrollView(
+              slivers: [
+                // Premium Gradient Header
+                SliverAppBar(
+                  expandedHeight: 250,
+                  floating: false,
+                  pinned: true,
+                  backgroundColor: const Color(0xFF00695C),
+                  leading: Navigator.canPop(context)
+                      ? IconButton(
+                          icon: const Icon(Icons.arrow_back_ios_rounded, color: Colors.white),
+                          onPressed: () => Navigator.pop(context),
+                        )
+                      : null,
+                  actions: [
+                    Container(
+                      margin: const EdgeInsets.only(right: 8),
+                      child: TextButton.icon(
+                        onPressed: isSaving ? null : saveProfile,
+                        icon: isSaving
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                              )
+                            : const Icon(Icons.check_rounded, color: Colors.white, size: 20),
+                        label: Text(
+                          "Save",
+                          style: GoogleFonts.outfit(color: Colors.white, fontWeight: FontWeight.w600),
+                        ),
                       ),
-                      const SizedBox(height: 16),
-                      _buildTextField(
-                        controller: phoneController,
-                        label: "Phone Number",
-                        icon: Icons.phone_outlined,
-                        keyboardType: TextInputType.phone,
-                      ),
-                    ]),
-
-                    const SizedBox(height: 24),
-
-                    _buildSectionTitle("Professional Details"),
-                    _buildCard([
-                      _buildTextField(
-                        controller: deptController,
-                        label: "Department",
-                        icon: Icons.business_outlined,
-                      ),
-                      const SizedBox(height: 16),
-                      _buildTextField(
-                        controller: designationController,
-                        label: "Designation",
-                        icon: Icons.work_outline,
-                      ),
-                    ]),
+                    ),
                   ],
+                  flexibleSpace: FlexibleSpaceBar(
+                    background: Container(
+                      decoration: const BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [Color(0xFF00695C), Color(0xFF00897B), Color(0xFF26A69A)],
+                        ),
+                      ),
+                      child: SafeArea(
+                        child: Center(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const SizedBox(height: 30),
+                              _buildAvatar(),
+                              const SizedBox(height: 8),
+                              Text(
+                                nameController.text.isEmpty ? "Faculty Name" : nameController.text,
+                                style: GoogleFonts.outfit(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                FirebaseAuth.instance.currentUser?.email ?? "",
+                                style: GoogleFonts.outfit(fontSize: 12, color: Colors.white70),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
-              ),
+
+                // Form Content
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Form(
+                      key: _formKey,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _buildSectionTitle("Personal Information"),
+                          _buildCard([
+                            _buildTextField(
+                              controller: nameController,
+                              label: "Full Name",
+                              icon: Icons.person_outline_rounded,
+                              validator: (v) => v!.isEmpty ? "Enter your name" : null,
+                            ),
+                            const SizedBox(height: 16),
+                            _buildTextField(
+                              controller: phoneController,
+                              label: "Phone Number",
+                              icon: Icons.phone_outlined,
+                              keyboardType: TextInputType.phone,
+                            ),
+                          ]),
+
+                          const SizedBox(height: 24),
+
+                          _buildSectionTitle("Professional Details"),
+                          _buildCard([
+                            _buildTextField(
+                              controller: deptController,
+                              label: "Department",
+                              icon: Icons.business_outlined,
+                            ),
+                            const SizedBox(height: 16),
+                            _buildTextField(
+                              controller: designationController,
+                              label: "Designation",
+                              icon: Icons.work_outline_rounded,
+                            ),
+                          ]),
+
+                          const SizedBox(height: 80),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
     );
   }
 
-  Widget _buildHeader() {
+  Widget _buildAvatar() {
     Uint8List? imageBytes = _decodePhoto(_base64Image);
 
-    return Column(
+    return Stack(
       children: [
-        Stack(
-          children: [
-            GestureDetector(
-              onTap: () => _viewPhoto(imageBytes),
-              child: Container(
-                padding: const EdgeInsets.all(4),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(color: Colors.blue.shade100, width: 2),
-                ),
-                child: CircleAvatar(
-                  radius: 50,
-                  backgroundColor: Colors.blue.shade50,
-                  backgroundImage: imageBytes != null ? MemoryImage(imageBytes) : null,
-                  child: imageBytes == null
-                      ? Text(
-                          nameController.text.isNotEmpty ? nameController.text[0].toUpperCase() : "?",
-                          style: TextStyle(fontSize: 40, fontWeight: FontWeight.bold, color: Colors.blue.shade800),
-                        )
-                      : null,
-                ),
-              ),
+        GestureDetector(
+          onTap: () => _viewPhoto(imageBytes),
+          child: Container(
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: Colors.white.withOpacity(0.3), width: 3),
             ),
-            Positioned(
-              bottom: 0,
-              right: 0,
-              child: GestureDetector(
-                onTap: _pickImage,
-                child: Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: const BoxDecoration(color: Colors.blue, shape: BoxShape.circle),
-                  child: const Icon(Icons.camera_alt, color: Colors.white, size: 20),
-                ),
-              ),
+            child: CircleAvatar(
+              radius: 50,
+              backgroundColor: Colors.white.withOpacity(0.2),
+              backgroundImage: imageBytes != null ? MemoryImage(imageBytes) : null,
+              child: imageBytes == null
+                  ? Text(
+                      nameController.text.isNotEmpty ? nameController.text[0].toUpperCase() : "?",
+                      style: GoogleFonts.outfit(fontSize: 40, fontWeight: FontWeight.bold, color: Colors.white),
+                    )
+                  : null,
             ),
-          ],
+          ),
         ),
-        const SizedBox(height: 16),
-        Text(
-          nameController.text.isEmpty ? "Faculty Name" : nameController.text,
-          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-        ),
-        Text(
-          FirebaseAuth.instance.currentUser?.email ?? "",
-          style: TextStyle(color: Colors.grey.shade600, fontSize: 14),
+        Positioned(
+          bottom: 0,
+          right: 0,
+          child: GestureDetector(
+            onTap: _pickImage,
+            child: Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(0.2),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: const Icon(Icons.camera_alt_rounded, color: Color(0xFF00695C), size: 18),
+            ),
+          ),
         ),
       ],
     );
@@ -282,13 +347,10 @@ class _FacultyProfileScreenState extends State<FacultyProfileScreen> {
 
   Widget _buildSectionTitle(String title) {
     return Padding(
-      padding: const EdgeInsets.only(left: 4, bottom: 8),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: Text(
-          title.toUpperCase(),
-          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey.shade500, letterSpacing: 1.2),
-        ),
+      padding: const EdgeInsets.only(left: 4, bottom: 12),
+      child: Text(
+        title,
+        style: GoogleFonts.outfit(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.grey.shade800),
       ),
     );
   }
@@ -298,9 +360,13 @@ class _FacultyProfileScreenState extends State<FacultyProfileScreen> {
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(20),
         boxShadow: [
-          BoxShadow(color: Colors.black.withOpacity(0.03), blurRadius: 10, offset: const Offset(0, 4)),
+          BoxShadow(
+            color: Colors.black.withOpacity(0.04),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
         ],
       ),
       child: Column(children: children),
@@ -318,22 +384,26 @@ class _FacultyProfileScreenState extends State<FacultyProfileScreen> {
       controller: controller,
       keyboardType: keyboardType,
       validator: validator,
-      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
+      style: GoogleFonts.outfit(fontSize: 15, fontWeight: FontWeight.w500),
       decoration: InputDecoration(
         labelText: label,
-        labelStyle: TextStyle(color: Colors.grey.shade400, fontSize: 13),
-        prefixIcon: Icon(icon, color: Colors.blue.shade400, size: 20),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: Colors.grey.shade200),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: Colors.grey.shade100),
-        ),
+        labelStyle: GoogleFonts.outfit(color: Colors.grey.shade500),
+        prefixIcon: Icon(icon, color: const Color(0xFF00695C), size: 20),
         filled: true,
         fillColor: Colors.grey.shade50,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide.none,
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: Colors.grey.shade200),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: Color(0xFF00695C), width: 2),
+        ),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       ),
     );
   }

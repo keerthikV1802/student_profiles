@@ -5,6 +5,7 @@ import '../screens/student_home.dart';
 import '../screens/faculty_home.dart';
 import '../screens/admin_home.dart';
 import '../screens/principal_home.dart';
+import '../screens/payment_editor_home.dart';
 
 class AuthService {
   final _auth = FirebaseAuth.instance;
@@ -84,6 +85,40 @@ class AuthService {
     }
   }
 
+  // ----------------- ADMIN/HOD CREATION (by Principal) -----------------
+  Future<void> createAdminAccount({
+    required String email,
+    required String password,
+    required String name,
+    required String dept,
+  }) async {
+    try {
+      final userCred = await _auth.createUserWithEmailAndPassword(
+        email: email,
+        password: password,
+      );
+
+      final uid = userCred.user!.uid;
+      final adminData = {
+        "uid": uid,
+        "email": email,
+        "role": "admin",
+        "department": dept,
+        "dept": dept,       // Legacy support
+        "name": name,
+        "isProfileComplete": false,
+        "createdAt": FieldValue.serverTimestamp(),
+      };
+
+      // Write to collections
+      await _db.collection("users").doc(uid).set(adminData);
+      await _db.collection("hod").doc(uid).set(adminData);
+    } catch (e) {
+      debugPrint("Admin creation error in AuthService: $e");
+      rethrow;
+    }
+  }
+
   // ----------------- LOGIN (old logic style) -----------------
   Future<User?> login(String email, String password) async {
     try {
@@ -136,6 +171,11 @@ class AuthService {
             Navigator.pushReplacement(
               context,
               MaterialPageRoute(builder: (_) => const PrincipalHome()),
+            );
+          } else if (role == "paymenteditor") {
+            Navigator.pushReplacement(
+              context,
+              MaterialPageRoute(builder: (_) => const PaymentEditorHome()),
             );
           }
         } else {

@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../models/notice_model.dart';
 import 'skeleton_loader.dart';
+import 'animated_pagination.dart';
 
 class NoticeBoardWidget extends StatefulWidget {
   final String? userRole;
@@ -28,6 +29,7 @@ class _NoticeBoardWidgetState extends State<NoticeBoardWidget> {
   String? _currentUserYear;
   bool _isLoadingUser = true;
   late Stream<QuerySnapshot> _noticeStream;
+  int _displayLimit = 5; // Pagination limit
 
   @override
   void initState() {
@@ -148,27 +150,7 @@ class _NoticeBoardWidgetState extends State<NoticeBoardWidget> {
       );
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                "Notice Board",
-                style: GoogleFonts.outfit(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: const Color(0xFF1A1C1E),
-                ),
-              ),
-              const Icon(Icons.notifications_active_outlined, size: 20, color: Colors.orangeAccent),
-            ],
-          ),
-        ),
-        StreamBuilder<QuerySnapshot>(
+        return StreamBuilder<QuerySnapshot>(
           stream: _noticeStream,
           builder: (context, snapshot) {
             if (snapshot.hasError) {
@@ -197,28 +179,57 @@ class _NoticeBoardWidgetState extends State<NoticeBoardWidget> {
 
             return Container(
               decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(20),
+                // Claymorphism container
+                color: const Color(0xFFE8EDF2),
+                borderRadius: BorderRadius.circular(24),
                 boxShadow: [
-                  BoxShadow(color: Colors.black.withOpacity(0.02), blurRadius: 10, offset: const Offset(0, 4)),
+                  // Outer shadow (bottom-right) - darker
+                  BoxShadow(color: Colors.black.withOpacity(0.12), blurRadius: 15, offset: const Offset(6, 6)),
+                  // Outer highlight (top-left) - lighter
+                  BoxShadow(color: Colors.white.withOpacity(0.3), blurRadius: 15, offset: const Offset(-6, -6)),
                 ],
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    Colors.white.withOpacity(0.15),
+                    const Color(0xFFE8EDF2),
+                    Colors.black.withOpacity(0.02),
+                  ],
+                  stops: const [0.0, 0.4, 1.0],
+                ),
               ),
-              child: ListView.separated(
-                shrinkWrap: true,
-                padding: EdgeInsets.zero,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: filteredNotices.length,
-                separatorBuilder: (context, index) => Divider(height: 1, color: Colors.grey.shade50),
-                itemBuilder: (context, index) {
-                  final notice = filteredNotices[index];
-                  return _buildNoticeItem(notice);
-                },
+              child: Column(
+                children: [
+                  ListView.separated(
+                    shrinkWrap: true,
+                    padding: EdgeInsets.zero,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: filteredNotices.take(_displayLimit).length,
+                    separatorBuilder: (context, index) => Divider(height: 1, color: Colors.grey.shade100),
+                    itemBuilder: (context, index) {
+                      final notice = filteredNotices[index];
+                      return AnimatedListItem(
+                        index: index,
+                        child: _buildNoticeItem(notice),
+                      );
+                    },
+                  ),
+                  // Load More Button
+                  if (filteredNotices.length > _displayLimit)
+                    Center(
+                      child: LoadMoreButton(
+                        onPressed: () {
+                          setState(() => _displayLimit += 3);
+                        },
+                        text: "Load More (${filteredNotices.length - _displayLimit} remaining)",
+                      ),
+                    ),
+                ],
               ),
             );
           },
-        ),
-      ],
-    );
+        );
   }
 
   Widget _buildErrorState(String error) {

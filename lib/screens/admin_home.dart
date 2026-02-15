@@ -1,15 +1,18 @@
+import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'admin_home_drawer.dart';
 import 'admin_profile_screen.dart';
 import 'create_faculty_screen.dart';
 import 'notice_post_screen.dart';
+import '../widgets/animated_counter.dart';
 import '../widgets/notice_board_widget.dart';
+import '../widgets/recent_activity_widget.dart';
 import '../widgets/skeleton_loader.dart';
 import 'common/assign_task_screen.dart';
-import 'common/task_management_screen.dart';
 import 'administrative_leaves_screen.dart';
 
 class AdminHome extends StatefulWidget {
@@ -21,284 +24,368 @@ class AdminHome extends StatefulWidget {
 
 class _AdminHomeState extends State<AdminHome> {
   final FirebaseFirestore _db = FirebaseFirestore.instance;
+  String _userName = "HOD";
+  String? _department;
+  // Auto-scroll for Quick Actions
+  final ScrollController _quickActionsScrollController = ScrollController();
+  Timer? _autoScrollTimer;
+  bool _scrollingForward = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadUserInfo();
+    _startAutoScroll();
+  }
+
+  void _startAutoScroll() {
+    _autoScrollTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+      if (!_quickActionsScrollController.hasClients) return;
+      final maxScroll = _quickActionsScrollController.position.maxScrollExtent;
+      final currentScroll = _quickActionsScrollController.offset;
+      double nextScroll;
+      if (_scrollingForward) {
+        nextScroll = currentScroll + 112;
+        if (nextScroll >= maxScroll) { nextScroll = maxScroll; _scrollingForward = false; }
+      } else {
+        nextScroll = currentScroll - 112;
+        if (nextScroll <= 0) { nextScroll = 0; _scrollingForward = true; }
+      }
+      _quickActionsScrollController.animateTo(nextScroll, duration: const Duration(milliseconds: 600), curve: Curves.easeInOut);
+    });
+  }
+
+  @override
+  void dispose() {
+    _autoScrollTimer?.cancel();
+    _quickActionsScrollController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadUserInfo() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return;
+
+    final doc = await _db.collection('hod').doc(uid).get();
+    if (doc.exists && mounted) {
+      setState(() {
+        _userName = doc.data()?['name'] ?? "HOD";
+        _department = doc.data()?['department'];
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final user = FirebaseAuth.instance.currentUser;
 
-    return StreamBuilder<DocumentSnapshot>(
-      stream: _db.collection('hod').doc(user?.uid).snapshots(),
-      builder: (context, hodSnap) {
-        String name = "HOD";
-        String? dept;
-        if (hodSnap.hasData && hodSnap.data!.exists) {
-          final data = hodSnap.data!.data() as Map<String, dynamic>;
-          name = data['name'] ?? "HOD";
-          dept = data['department'];
-        }
-
-        return Scaffold(
-          backgroundColor: Colors.grey.shade50,
-          appBar: AppBar(
-            title: const Text("HOD Dashboard", style: TextStyle(fontWeight: FontWeight.bold)),
-            backgroundColor: Colors.white,
-            foregroundColor: Colors.indigo.shade900,
-            elevation: 0,
-            actions: [
-              IconButton(
-                onPressed: () async {
-                  await FirebaseAuth.instance.signOut();
-                  Navigator.pushNamedAndRemoveUntil(context, '/login', (route) => false);
-                },
-                icon: const Icon(Icons.logout_rounded),
-              )
-            ],
-          ),
-          drawer: const AdminHomeDrawer(),
-          body: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // 1. Welcome Header
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text("Welcome back,", style: TextStyle(color: Colors.grey.shade600, fontSize: 16)),
-                    Text(name,
-                        style: TextStyle(
-                            color: Colors.indigo.shade900, fontSize: 28, fontWeight: FontWeight.bold)),
-                  ],
-                ),
-
-                const SizedBox(height: 25),
-
-                // 2. Stats Section
-                Row(
-                  children: [
-                    Expanded(
-                      child: (dept == null) 
-                        ? _statCard("Faculty", "...", Icons.people_alt_rounded, Colors.blue)
-                        : StreamBuilder<QuerySnapshot>(
-                            stream: _db.collection('faculty').where('department', isEqualTo: dept).snapshots(),
-                            builder: (context, snap) {
-                              final count = snap.hasData ? snap.data!.docs.length : 0;
-                              return _statCard("Faculty", "$count Active", Icons.people_alt_rounded, Colors.blue);
-                            },
-                          ),
-                    ),
-                    const SizedBox(width: 15),
-                    Expanded(
-                      child: (dept == null)
-                        ? _statCard("Students", "...", Icons.school_rounded, Colors.indigo)
-                        : StreamBuilder<QuerySnapshot>(
-                            stream: _db.collection('students').where('department', isEqualTo: dept).snapshots(),
-                            builder: (context, snap) {
-                              final count = snap.hasData ? snap.data!.docs.length : 0;
-                              return _statCard("Students", "$count Total", Icons.school_rounded, Colors.indigo);
-                            },
-                          ),
-                    ),
-                  ],
-                ),
-
-                const SizedBox(height: 30),
-
-                // 3. Department Noteboard
-                Text("Department Noteboard",
-                    style: TextStyle(color: Colors.indigo.shade900, fontSize: 18, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 12),
-                Container(
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: Colors.indigo.shade50),
-                    boxShadow: [
-                      BoxShadow(color: Colors.black.withOpacity(0.02), blurRadius: 10, offset: const Offset(0, 4)),
-                    ],
+    return Scaffold(
+      backgroundColor: const Color(0xFFF8FAFC),
+      drawer: const AdminHomeDrawer(),
+      body: CustomScrollView(
+        slivers: [
+          // Premium Gradient Header
+          SliverAppBar(
+            expandedHeight: 200,
+            floating: false,
+            pinned: true,
+            backgroundColor: const Color(0xFF4527A0),
+            flexibleSpace: FlexibleSpaceBar(
+              background: Container(
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [Color(0xFF4527A0), Color(0xFF5E35B1), Color(0xFF7E57C2)],
                   ),
-                  child: StreamBuilder<QuerySnapshot>(
-                    stream: _db.collection('audit_logs').orderBy('timestamp', descending: true).limit(5).snapshots(),
-                    builder: (context, snapshot) {
-                      if (snapshot.connectionState == ConnectionState.waiting) {
-                        return Column(
-                          children: List.generate(5, (index) => const SkeletonListTile()),
-                        );
-                      }
-                      if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-                        return Padding(
-                          padding: const EdgeInsets.all(20),
-                          child: Center(
-                              child: Text("No recent activities", style: TextStyle(color: Colors.grey.shade400))),
-                        );
-                      }
-
-                      final logs = snapshot.data!.docs;
-                      return ListView.separated(
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        itemCount: logs.length,
-                        separatorBuilder: (context, index) => Divider(height: 1, color: Colors.grey.shade100),
-                        itemBuilder: (context, index) {
-                          final log = logs[index].data() as Map<String, dynamic>;
-                          final timestamp = (log['timestamp'] as Timestamp?)?.toDate();
-                          final action = (log['action'] ?? "Activity").toString();
-                          final actor = (log['actorName'] ?? "Unknown").toString();
-
-                          return ListTile(
-                            dense: true,
-                            leading: Container(
-                              padding: const EdgeInsets.all(8),
-                              decoration: BoxDecoration(color: Colors.indigo.shade50, shape: BoxShape.circle),
-                              child: Icon(_getLogIcon(action), size: 14, color: Colors.indigo.shade700),
-                            ),
-                            title: RichText(
-                              text: TextSpan(
-                                style: TextStyle(color: Colors.blueGrey.shade800, fontSize: 13),
+                ),
+                child: SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withOpacity(0.2),
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Row(
                                 children: [
-                                  TextSpan(text: actor, style: const TextStyle(fontWeight: FontWeight.bold)),
-                                  TextSpan(text: " $action"),
+                                  const Icon(Icons.admin_panel_settings_rounded, color: Colors.white, size: 14),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    "Head of Department",
+                                    style: GoogleFonts.outfit(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+                                  ),
                                 ],
                               ),
                             ),
-                            subtitle: Text(
-                              timestamp != null ? DateFormat('hh:mm a, MMM d').format(timestamp) : "Recently",
-                              style: TextStyle(color: Colors.grey.shade400, fontSize: 11),
-                            ),
-                          );
-                        },
-                      );
-                    },
+                            if (_department != null) ...[
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withOpacity(0.15),
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: Text(
+                                  _department!,
+                                  style: GoogleFonts.outfit(color: Colors.white70, fontSize: 11),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          "Welcome back,",
+                          style: GoogleFonts.outfit(fontSize: 14, color: Colors.white70),
+                        ),
+                        Text(
+                          _userName,
+                          style: GoogleFonts.outfit(
+                            fontSize: 28,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
+              ),
+            ),
+            actions: [
+              IconButton(
+                icon: const Icon(Icons.person_outline_rounded, color: Colors.white),
+                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AdminProfileScreen())),
+              ),
+              IconButton(
+                icon: const Icon(Icons.logout_rounded, color: Colors.white),
+                onPressed: () async {
+                  await FirebaseAuth.instance.signOut();
+                  if (mounted) Navigator.pushNamedAndRemoveUntil(context, '/login', (route) => false);
+                },
+              ),
+            ],
+          ),
 
-                const SizedBox(height: 25),
-                const NoticeBoardWidget(),
-
-                const SizedBox(height: 30),
-
-                // 4. Quick Actions
-                Text("Admin Actions",
-                    style: TextStyle(color: Colors.indigo.shade900, fontSize: 18, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 15),
-                GridView.count(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  crossAxisCount: 2,
-                  mainAxisSpacing: 15,
-                  crossAxisSpacing: 15,
-                  childAspectRatio: 1.5,
-                  children: [
-                    _actionCard(
-                      context,
-                      "Create Faculty",
-                      Icons.person_add_alt_1_rounded,
-                      Colors.blue,
-                      () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CreateFacultyScreen())),
-                    ),
-                    _actionCard(
-                      context,
-                      "My Profile",
-                      Icons.account_circle_outlined,
-                      Colors.indigo,
-                      () => Navigator.push(context, MaterialPageRoute(builder: (_) => AdminProfileScreen())),
-                    ),
-                    _actionCard(
-                      context,
-                      "View Students",
-                      Icons.folder_shared_outlined,
-                      Colors.teal,
-                      () => Navigator.pushNamed(context, '/viewStudents'),
-                    ),
-                    _actionCard(
-                      context,
-                      "Post Notice",
-                      Icons.campaign_outlined,
-                      Colors.orange,
-                      () => Navigator.push(context, MaterialPageRoute(builder: (_) => const NoticePostScreen())),
-                    ),
-                    _actionCard(
-                      context,
-                      "Reports",
-                      Icons.analytics_outlined,
-                      Colors.purple,
-                      () {},
-                    ),
-                    _actionCard(
-                      context,
-                      "Assign Task",
-                      Icons.assignment_add,
-                      Colors.blueAccent,
-                      () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AssignTaskScreen())),
-                    ),
-                    _actionCard(
-                      context,
-                      "Leave Records",
-                      Icons.history_edu_rounded,
-                      Colors.teal.shade700,
-                      () => Navigator.push(
-                        context, 
-                        MaterialPageRoute(
-                          builder: (_) => AdministrativeLeavesScreen(restrictedDepartment: dept)
-                        )
-                      ),
+          // Stats Cards
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFF5E35B1), Color(0xFF9575CD)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(24),
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xFF5E35B1).withOpacity(0.3),
+                      blurRadius: 20,
+                      offset: const Offset(0, 10),
                     ),
                   ],
                 ),
-              ],
+                child: Row(
+                  children: [
+                    Expanded(child: _buildFacultyCountItem()),
+                    Container(width: 1, height: 50, color: Colors.white24),
+                    Expanded(child: _buildStudentCountItem()),
+                    Container(width: 1, height: 50, color: Colors.white24),
+                    Expanded(child: _buildPendingLeavesItem()),
+                  ],
+                ),
+              ),
             ),
           ),
-        );
+
+          
+          // Notice Board Section
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    "Notice Board",
+                    style: GoogleFonts.outfit(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.grey.shade800),
+                  ),
+                  const SizedBox(height: 12),
+                  const NoticeBoardWidget(),
+                ],
+              ),
+            ),
+          ),
+
+          // Recent Activity
+          SliverToBoxAdapter(
+            child: const Padding(
+              padding: EdgeInsets.fromLTRB(20, 0, 20, 20),
+              child: RecentActivityWidget(),
+            ),
+          ),
+          // Quick Actions - Horizontal Carousel
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    "Quick Actions",
+                    style: GoogleFonts.outfit(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.grey.shade800),
+                  ),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    height: 125,
+                    child: ListView(
+                      controller: _quickActionsScrollController,
+                      scrollDirection: Axis.horizontal,
+                      physics: const BouncingScrollPhysics(),
+                      children: [
+                        _actionCard("Add Faculty", Icons.person_add_alt_rounded, const Color(0xFF5E35B1),
+                            () => Navigator.push(context, MaterialPageRoute(builder: (_) => CreateFacultyScreen(restrictedDepartment: _department)))),
+                        const SizedBox(width: 12),
+                        _actionCard("Leave Mgmt", Icons.event_available_rounded, const Color(0xFF43A047),
+                            () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdministrativeLeavesScreen()))),
+                        const SizedBox(width: 12),
+                        _actionCard("Assign Task", Icons.assignment_add, const Color(0xFF5C6BC0),
+                            () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AssignTaskScreen()))),
+                        const SizedBox(width: 12),
+                        _actionCard("Manage Tasks", Icons.checklist_rounded, const Color(0xFFEF6C00),
+                            () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AssignTaskScreen(initialIndex: 1)))),
+                        const SizedBox(width: 12),
+                        _actionCard("Post Notice", Icons.campaign_rounded, const Color(0xFFE53935),
+                            () => Navigator.push(context, MaterialPageRoute(builder: (_) => const NoticePostScreen()))),
+                        const SizedBox(width: 12),
+                        _actionCard("My Profile", Icons.account_circle_rounded, const Color(0xFF00897B),
+                            () => Navigator.push(context, MaterialPageRoute(builder: (_) => AdminProfileScreen()))),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 22),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFacultyCountItem() {
+    if (_department == null) return _statItemUI("Faculty", null, Icons.people_alt_rounded);
+    
+    return StreamBuilder<QuerySnapshot>(
+      stream: _db.collection('faculty').snapshots(),
+      builder: (context, snap) {
+        if (!snap.hasData) return _statItemUI("Faculty", null, Icons.people_alt_rounded);
+        final count = snap.data!.docs.where((doc) {
+          final docDept = (doc.data() as Map<String, dynamic>)['department']?.toString().toLowerCase() ?? '';
+          return docDept == _department!.toLowerCase();
+        }).length;
+        return _statItemUI("Faculty", count, Icons.people_alt_rounded);
       },
     );
   }
 
-  Widget _statCard(String title, String value, IconData icon, Color color) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(color: Colors.black.withOpacity(0.02), blurRadius: 10, offset: const Offset(0, 4)),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(color: color.withOpacity(0.1), borderRadius: BorderRadius.circular(12)),
-            child: Icon(icon, color: color, size: 24),
-          ),
-          const SizedBox(height: 12),
-          Text(value, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-          Text(title, style: TextStyle(color: Colors.grey.shade500, fontSize: 13)),
-        ],
-      ),
+  Widget _buildStudentCountItem() {
+    if (_department == null) return _statItemUI("Students", null, Icons.school_rounded);
+    
+    return StreamBuilder<QuerySnapshot>(
+      stream: _db.collection('students').snapshots(),
+      builder: (context, snap) {
+        if (!snap.hasData) return _statItemUI("Students", null, Icons.school_rounded);
+        final count = snap.data!.docs.where((doc) {
+          final docDept = (doc.data() as Map<String, dynamic>)['department']?.toString().toLowerCase() ?? '';
+          return docDept == _department!.toLowerCase();
+        }).length;
+        return _statItemUI("Students", count, Icons.school_rounded);
+      },
     );
   }
 
-  Widget _actionCard(BuildContext context, String title, IconData icon, Color color, VoidCallback onTap) {
+  Widget _buildPendingLeavesItem() {
+    if (_department == null) return _statItemUI("Pending", 0, Icons.pending_actions_rounded);
+    
+    return StreamBuilder<QuerySnapshot>(
+      stream: _db.collectionGroup('leave_requests').where('status', isEqualTo: 'pending').snapshots(),
+      builder: (context, snap) {
+        if (!snap.hasData) return _statItemUI("Pending", null, Icons.pending_actions_rounded);
+        final count = snap.data!.docs.where((doc) {
+          final docDept = (doc.data() as Map<String, dynamic>)['department']?.toString().toLowerCase() ?? '';
+          return docDept == _department!.toLowerCase();
+        }).length;
+        return _statItemUI("Pending", count, Icons.pending_actions_rounded);
+      },
+    );
+  }
+
+  Widget _statItemUI(String label, int? value, IconData icon) {
+    return Column(
+      children: [
+        Icon(icon, color: Colors.white, size: 24),
+        const SizedBox(height: 6),
+        value != null
+            ? AnimatedCounter(
+                endValue: value,
+                duration: const Duration(milliseconds: 1500),
+                style: GoogleFonts.outfit(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.white),
+              )
+            : Text("...", style: GoogleFonts.outfit(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.white)),
+        Text(label, style: GoogleFonts.outfit(fontSize: 10, color: Colors.white70)),
+      ],
+    );
+  }
+
+  Widget _actionCard(String title, IconData icon, Color color, VoidCallback onTap) {
     return Material(
       color: Colors.white,
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: BorderRadius.circular(16),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(16),
         child: Container(
-          padding: const EdgeInsets.all(15),
+          width: 100,
+          height: 125,
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: Colors.grey.shade100),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: Colors.grey.shade200),
           ),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, color: color, size: 30),
-              const SizedBox(height: 10),
-              Text(title,
-                  style: TextStyle(color: Colors.blueGrey.shade800, fontWeight: FontWeight.w600, fontSize: 13)),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: color.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(icon, color: color, size: 22),
+              ),
+              const SizedBox(height: 8),
+              Flexible(
+                child: Text(
+                  title,
+                  style: GoogleFonts.outfit(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.grey.shade800),
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
             ],
           ),
         ),
@@ -307,11 +394,11 @@ class _AdminHomeState extends State<AdminHome> {
   }
 
   IconData _getLogIcon(String action) {
-    final act = action.toLowerCase();
-    if (act.contains('added') || act.contains('create')) return Icons.add_circle_outline;
-    if (act.contains('updated') || act.contains('edit')) return Icons.edit_outlined;
-    if (act.contains('student')) return Icons.person_outline;
-    if (act.contains('leave')) return Icons.mail_outline;
-    return Icons.info_outline;
+    if (action.toLowerCase().contains('leave')) return Icons.event_note_rounded;
+    if (action.toLowerCase().contains('student')) return Icons.person_rounded;
+    if (action.toLowerCase().contains('task')) return Icons.assignment_rounded;
+    if (action.toLowerCase().contains('notice')) return Icons.campaign_rounded;
+    if (action.toLowerCase().contains('fee')) return Icons.receipt_long_rounded;
+    return Icons.history_rounded;
   }
 }

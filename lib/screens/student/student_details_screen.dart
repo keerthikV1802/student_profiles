@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:image_cropper/image_cropper.dart';
 import 'package:intl/intl.dart';
@@ -721,12 +722,24 @@ void initState() {
         }
       },
       child: Scaffold(
+      backgroundColor: const Color(0xFFFFFDF5),
       appBar: AppBar(
-        title: const Text("Student Personal Details"),
-        backgroundColor: Colors.lightBlueAccent,
+        title: Text("Student Personal Details", style: GoogleFonts.outfit(color: Colors.black87, fontWeight: FontWeight.bold, fontSize: 20)),
+        backgroundColor: const Color(0xFFFFEB3B),
         elevation: 0,
+        iconTheme: const IconThemeData(color: Colors.black87),
+        
       ),
-      body: SingleChildScrollView(
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFFFFF8E1), Color(0xFFFFFDF5)],
+            stops: [0.0, 0.3],
+          ),
+        ),
+        child: SingleChildScrollView(
         padding: const EdgeInsets.all(16.0),
         child: _hasData
             ? _buildReadOnlyDetails() // We will update this next
@@ -913,18 +926,25 @@ void initState() {
                     _buildTextField(_sportsAchievementsController, "Enter Sports Achievements...", maxLines: 3, isRequired: false),
 
                     const SizedBox(height: 30),
-                    ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                        backgroundColor: Colors.blueAccent,
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 16),
+                          backgroundColor: const Color(0xFFF9A825),
+                          foregroundColor: Colors.black87,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        ),
+                        onPressed: _submitDetails,
+                        child: Text("Save Student Details", style: GoogleFonts.outfit(fontSize: 18, fontWeight: FontWeight.w600)),
                       ),
-                      onPressed: _submitDetails,
-                      child: const Text("Save Student Details", style: TextStyle(color: Colors.white, fontSize: 18)),
                     ),
                     const SizedBox(height: 40),
                   ],
                 ),
               ),
+      ),
       ),
     ));
   }
@@ -932,11 +952,31 @@ void initState() {
   Widget _buildSectionHeader(String title) {
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
-      color: Colors.grey[200],
-      child: Text(
-        title.toUpperCase(),
-        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.black87),
+      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        boxShadow: [
+          BoxShadow(color: Colors.amber.withOpacity(0.1), blurRadius: 12, offset: const Offset(0, 3), spreadRadius: 1),
+        ],
+        border: Border.all(color: const Color(0xFFFFEB3B).withOpacity(0.3)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(6),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFF8E1),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Icon(Icons.folder_open_rounded, size: 18, color: Colors.amber.shade800),
+          ),
+          const SizedBox(width: 10),
+          Text(
+            title.toUpperCase(),
+            style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.amber.shade900, letterSpacing: 1.2),
+          ),
+        ],
       ),
     );
   }
@@ -950,11 +990,15 @@ void initState() {
         readOnly: readOnly,
         decoration: InputDecoration(
           labelText: label,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-          border: const OutlineInputBorder(),
-          fillColor: readOnly ? Colors.grey[100] : null,
-          filled: readOnly,
+          labelStyle: GoogleFonts.outfit(fontSize: 13, color: Colors.grey.shade600),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)),
+          focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFF9A825), width: 2)),
+          filled: true,
+          fillColor: readOnly ? Colors.grey[100] : const Color(0xFFFFFDF5),
         ),
+        style: GoogleFonts.outfit(fontSize: 14),
         keyboardType: isNumber ? TextInputType.number : TextInputType.text,
         validator: (value) => (isRequired && (value == null || value.isEmpty)) ? "Required" : null,
       ),
@@ -968,9 +1012,15 @@ void initState() {
         value: controller.text.isNotEmpty && items.contains(controller.text) ? controller.text : null,
         decoration: InputDecoration(
           labelText: label,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-          border: const OutlineInputBorder(),
+          labelStyle: GoogleFonts.outfit(fontSize: 13, color: Colors.grey.shade600),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)),
+          focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFF9A825), width: 2)),
+          filled: true,
+          fillColor: const Color(0xFFFFFDF5),
         ),
+        style: GoogleFonts.outfit(fontSize: 14, color: Colors.black87),
         items: items.map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
         onChanged: (value) {
           if (value != null) {

@@ -2,11 +2,14 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:new_app/screens/authentication/login_screen.dart';
 import 'package:new_app/screens/faculty_profile_screen.dart';
 import 'package:new_app/screens/faculty_leaveapproval_screen.dart';
 import 'package:new_app/screens/viewstudents_screen.dart';
 import 'package:new_app/screens/notice_post_screen.dart';
+import 'package:new_app/screens/fee_reports_screen.dart';
+import 'package:new_app/screens/common/assign_task_screen.dart';
 
 class FacultyHomeDrawer extends StatelessWidget {
   const FacultyHomeDrawer({super.key});
@@ -16,9 +19,10 @@ class FacultyHomeDrawer extends StatelessWidget {
     final user = FirebaseAuth.instance.currentUser;
     
     return Drawer(
+      backgroundColor: Colors.white,
       child: Column(
         children: [
-          // Professional Header
+          // Premium Gradient Header
           StreamBuilder<DocumentSnapshot>(
             stream: FirebaseFirestore.instance.collection('faculty').doc(user?.uid).snapshots(),
             builder: (context, snapshot) {
@@ -43,36 +47,51 @@ class FacultyHomeDrawer extends StatelessWidget {
               
               return Container(
                 width: double.infinity,
-                padding: const EdgeInsets.fromLTRB(20, 50, 20, 20),
-                decoration: BoxDecoration(
+                padding: const EdgeInsets.fromLTRB(24, 60, 24, 24),
+                decoration: const BoxDecoration(
                   gradient: LinearGradient(
-                    colors: [Colors.blueGrey.shade900, Colors.blueGrey.shade800],
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
+                    colors: [Color(0xFF00695C), Color(0xFF00897B), Color(0xFF26A69A)],
                   ),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    CircleAvatar(
-                      radius: 35,
-                      backgroundColor: Colors.white,
-                      backgroundImage: imageProvider,
-                      child: imageProvider == null
-                        ? Text(
-                            name.isNotEmpty ? name[0].toUpperCase() : 'F',
-                            style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: Colors.blueGrey.shade900),
-                          )
-                        : null,
+                    Container(
+                      padding: const EdgeInsets.all(3),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white.withOpacity(0.3), width: 2),
+                      ),
+                      child: CircleAvatar(
+                        radius: 38,
+                        backgroundColor: Colors.white.withOpacity(0.2),
+                        backgroundImage: imageProvider,
+                        child: imageProvider == null
+                          ? Text(
+                              name.isNotEmpty ? name[0].toUpperCase() : 'F',
+                              style: GoogleFonts.outfit(fontSize: 32, fontWeight: FontWeight.bold, color: Colors.white),
+                            )
+                          : null,
+                      ),
                     ),
-                    const SizedBox(height: 15),
+                    const SizedBox(height: 16),
                     Text(
                       name,
-                      style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
+                      style: GoogleFonts.outfit(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold),
                     ),
-                    Text(
-                      dept,
-                      style: TextStyle(color: Colors.blueGrey.shade200, fontSize: 14),
+                    const SizedBox(height: 4),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withOpacity(0.2),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        dept,
+                        style: GoogleFonts.outfit(color: Colors.white.withOpacity(0.9), fontSize: 12),
+                      ),
                     ),
                   ],
                 ),
@@ -80,66 +99,93 @@ class FacultyHomeDrawer extends StatelessWidget {
             },
           ),
           
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           
-          _drawerItem(
-            icon: Icons.dashboard_outlined,
-            title: "Dashboard",
-            onTap: () {
-              Navigator.pop(context);
-              Navigator.pushReplacementNamed(context, '/facultyHome');
-            },
-          ),
-          _drawerItem(
-            icon: Icons.person_outline,
-            title: "My Profile",
-            onTap: () {
-              Navigator.pop(context);
-              Navigator.push(context, MaterialPageRoute(builder: (_) => FacultyProfileScreen()));
-            },
-          ),
-          _drawerItem(
-            icon: Icons.people_outline,
-            title: "Student Directory",
-            onTap: () {
-              Navigator.pop(context);
-              Navigator.pushNamed(context, '/viewStudents');
-            },
-          ),
-          _drawerItem(
-            icon: Icons.assignment_turned_in_outlined,
-            title: "Leave Approvals",
-            onTap: () {
-              Navigator.pop(context);
-              Navigator.push(context, MaterialPageRoute(builder: (_) => const FacultyLeaveApprovalScreen()));
-            },
-          ),
-          _drawerItem(
-            icon: Icons.campaign_outlined,
-            title: "Post Notice",
-            onTap: () {
-              Navigator.pop(context);
-              Navigator.push(context, MaterialPageRoute(builder: (_) => const NoticePostScreen()));
-            },
+          // Menu Items
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              children: [
+                _drawerItem(
+                  icon: Icons.dashboard_rounded,
+                  title: "Dashboard",
+                  onTap: () {
+                    Navigator.pop(context);
+                    Navigator.pushReplacementNamed(context, '/facultyHome');
+                  },
+                ),
+                _drawerItem(
+                  icon: Icons.person_rounded,
+                  title: "My Profile",
+                  onTap: () {
+                    Navigator.pop(context);
+                    Navigator.push(context, MaterialPageRoute(builder: (_) => const FacultyProfileScreen()));
+                  },
+                ),
+                _drawerItem(
+                  icon: Icons.people_rounded,
+                  title: "Student Directory",
+                  onTap: () {
+                    Navigator.pop(context);
+                    Navigator.push(context, MaterialPageRoute(builder: (_) => const ViewStudentsScreen()));
+                  },
+                ),
+                _drawerItem(
+                  icon: Icons.event_available_rounded,
+                  title: "Leave Approvals",
+                  onTap: () {
+                    Navigator.pop(context);
+                    Navigator.push(context, MaterialPageRoute(builder: (_) => const FacultyLeaveApprovalScreen()));
+                  },
+                ),
+                _drawerItem(
+                  icon: Icons.campaign_rounded,
+                  title: "Post Notice",
+                  onTap: () {
+                    Navigator.pop(context);
+                    Navigator.push(context, MaterialPageRoute(builder: (_) => const NoticePostScreen()));
+                  },
+                ),
+                _drawerItem(
+                  icon: Icons.receipt_long_rounded,
+                  title: "Fee Reports",
+                  onTap: () {
+                    Navigator.pop(context);
+                    Navigator.push(context, MaterialPageRoute(builder: (_) => const FeeReportsScreen()));
+                  },
+                ),
+                _drawerItem(
+                  icon: Icons.checklist_rounded,
+                  title: "Task Management",
+                  onTap: () {
+                    Navigator.pop(context);
+                    Navigator.push(context, MaterialPageRoute(builder: (_) => const AssignTaskScreen(initialIndex: 1)));
+                  },
+                ),
+              ],
+            ),
           ),
           
-          const Spacer(),
-          const Divider(),
-          
-          _drawerItem(
-            icon: Icons.logout_rounded,
-            title: "Logout",
-            color: Colors.redAccent,
-            onTap: () async {
-              await FirebaseAuth.instance.signOut();
-              Navigator.pushAndRemoveUntil(
-                context,
-                MaterialPageRoute(builder: (_) => const LoginScreen()),
-                (route) => false,
-              );
-            },
+          // Logout Section
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              border: Border(top: BorderSide(color: Colors.grey.shade200)),
+            ),
+            child: _drawerItem(
+              icon: Icons.logout_rounded,
+              title: "Logout",
+              color: Colors.red.shade400,
+              onTap: () async {
+                await FirebaseAuth.instance.signOut();
+                Navigator.pushAndRemoveUntil(
+                  context,
+                  MaterialPageRoute(builder: (_) => const LoginScreen()),
+                  (route) => false,
+                );
+              },
+            ),
           ),
-          const SizedBox(height: 20),
         ],
       ),
     );
@@ -151,18 +197,41 @@ class FacultyHomeDrawer extends StatelessWidget {
     required VoidCallback onTap,
     Color? color,
   }) {
-    return ListTile(
-      leading: Icon(icon, color: color ?? Colors.blueGrey.shade700),
-      title: Text(
-        title,
-        style: TextStyle(
-          color: color ?? Colors.blueGrey.shade900,
-          fontWeight: FontWeight.w500,
+    final itemColor = color ?? const Color(0xFF00695C);
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 2),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(12),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: itemColor.withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(icon, color: itemColor, size: 20),
+                ),
+                const SizedBox(width: 14),
+                Text(
+                  title,
+                  style: GoogleFonts.outfit(
+                    color: color ?? Colors.grey.shade800,
+                    fontWeight: FontWeight.w500,
+                    fontSize: 15,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
-      onTap: onTap,
-      dense: true,
-      visualDensity: VisualDensity.compact,
     );
   }
 }

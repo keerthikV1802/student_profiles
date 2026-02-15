@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
@@ -15,6 +16,7 @@ import 'package:new_app/screens/student/performance_appraisal_screen.dart';
 import 'package:new_app/screens/student/uploaddocuments_screen.dart';
 import 'package:new_app/widgets/performance_statistics.dart';
 import 'package:new_app/widgets/notice_board_widget.dart';
+import 'package:new_app/widgets/premium_bottom_nav.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../models/student_model.dart';
 import '../services/student_service.dart';
@@ -39,6 +41,10 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> with SingleTicker
   late AnimationController _animationController;
   late Animation<double> _fadeAnimation;
   late Animation<Offset> _slideAnimation;
+  // Auto-scroll for Quick Actions
+  final ScrollController _quickActionsScrollController = ScrollController();
+  Timer? _autoScrollTimer;
+  bool _scrollingForward = true;
 
   @override
   void initState() {
@@ -56,6 +62,35 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> with SingleTicker
     ).animate(CurvedAnimation(parent: _animationController, curve: Curves.easeOut));
     
     _loadStudentData();
+    _startAutoScroll();
+  }
+
+  void _startAutoScroll() {
+    _autoScrollTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+      if (!_quickActionsScrollController.hasClients) return;
+      final maxScroll = _quickActionsScrollController.position.maxScrollExtent;
+      final currentScroll = _quickActionsScrollController.offset;
+      
+      double nextScroll;
+      if (_scrollingForward) {
+        nextScroll = currentScroll + 112; // card width + spacing
+        if (nextScroll >= maxScroll) {
+          nextScroll = maxScroll;
+          _scrollingForward = false;
+        }
+      } else {
+        nextScroll = currentScroll - 112;
+        if (nextScroll <= 0) {
+          nextScroll = 0;
+          _scrollingForward = true;
+        }
+      }
+      _quickActionsScrollController.animateTo(
+        nextScroll,
+        duration: const Duration(milliseconds: 600),
+        curve: Curves.easeInOut,
+      );
+    });
   }
 
   Future<void> _loadStudentData() async {
@@ -108,85 +143,49 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> with SingleTicker
   }
 
   @override
+  void dispose() {
+    _autoScrollTimer?.cancel();
+    _quickActionsScrollController.dispose();
+    _animationController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFFF5F7FA),
-      appBar: AppBar(
-        title: Text(
-          "Dashboard",
-          style: GoogleFonts.outfit(fontWeight: FontWeight.bold, color: Colors.white),
+    return Container(
+      // Full-screen gradient: yellow top to white bottom
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFFFFEB3B), Color(0xFFFFFFFF)],
+          stops: [0.0, 0.72],
         ),
-        centerTitle: false,
-        backgroundColor: Colors.blueAccent,
-        elevation: 0,
-        actions: [
-          IconButton(
-            onPressed: () async {
-              await FirebaseAuth.instance.signOut();
-              Navigator.pushReplacement(
-                context,
-                MaterialPageRoute(builder: (_) => const LoginScreen()),
-              );
-            },
-            icon: const Icon(Icons.logout, color: Colors.white),
-          )
-        ],
       ),
-      drawer: StudentHomeDrawer(
-        student: _student,
-        onRefresh: _loadStudentData,
-        uid: FirebaseAuth.instance.currentUser?.uid ?? '',
-      ),
-      bottomNavigationBar: Container(
-        decoration: BoxDecoration(
-          color: Colors.white,
-          boxShadow: [
-            BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 20, offset: const Offset(0, -5))
-          ],
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        drawer: StudentHomeDrawer(
+          student: _student,
+          onRefresh: _loadStudentData,
+          uid: FirebaseAuth.instance.currentUser?.uid ?? '',
         ),
-        child: BottomNavigationBar(
+        bottomNavigationBar: PremiumBottomNav(
           currentIndex: _currentIndex,
+          primaryColor: const Color(0xFFF9A825),
           onTap: (index) => setState(() => _currentIndex = index),
-          backgroundColor: Colors.white,
-          selectedItemColor: Colors.blueAccent,
-          unselectedItemColor: Colors.grey,
-          type: BottomNavigationBarType.fixed,
-          showSelectedLabels: true,
-          showUnselectedLabels: true,
-          elevation: 0,
           items: [
-            const BottomNavigationBarItem(icon: Icon(Icons.home_outlined), activeIcon: Icon(Icons.home), label: "Home"),
-            const BottomNavigationBarItem(icon: Icon(Icons.auto_graph_outlined), activeIcon: Icon(Icons.auto_graph), label: "Academic"),
-            const BottomNavigationBarItem(icon: Icon(Icons.workspace_premium_outlined), activeIcon: Icon(Icons.workspace_premium), label: "Appraisal"),
-            BottomNavigationBarItem(
-              icon: Container(
-                padding: const EdgeInsets.all(2),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: _currentIndex == 3 ? Colors.blueAccent : Colors.grey,
-                    width: 1.5,
-                  ),
-                ),
-                child: CircleAvatar(
-                  radius: 10,
-                  backgroundColor: Colors.grey[200],
-                  foregroundImage: _decodePhoto(_student?.photo) != null
-                      ? MemoryImage(_decodePhoto(_student!.photo)!)
-                      : null,
-                  child: const Icon(Icons.person, size: 12, color: Colors.grey),
-                ),
-              ),
-              label: "Profile",
-            ),
+            PremiumNavItem(icon: Icons.home_outlined, activeIcon: Icons.home, label: "Home"),
+            PremiumNavItem(icon: Icons.auto_graph_outlined, activeIcon: Icons.auto_graph, label: "Academic"),
+            PremiumNavItem(icon: Icons.workspace_premium_outlined, activeIcon: Icons.workspace_premium, label: "Appraisal"),
+            PremiumNavItem(icon: Icons.person_outline, activeIcon: Icons.person, label: "Profile"),
           ],
         ),
+        body: _isLoading
+            ? _buildSkeletonView()
+            : _student == null
+                ? _buildNoDataView()
+                : _buildCurrentView(),
       ),
-      body: _isLoading
-          ? _buildSkeletonView()
-          : _student == null
-              ? _buildNoDataView()
-              : _buildCurrentView(),
     );
   }
 
@@ -206,240 +205,216 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> with SingleTicker
   }
 
   Widget _buildHomeView() {
-    return RefreshIndicator(
-      onRefresh: () async {
-        await _loadStudentData();
-      },
-      child: SingleChildScrollView(
+    return CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _buildHeader(),
-            _buildProfileCompletionAlert(),
-            _buildPendingTaskAlert(),
-            const SizedBox(height: 20),
-            PerformanceStatistics(key: ValueKey("stats_${_student?.name}_${DateTime.now().second}")),
-            const SizedBox(height: 20),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: NoticeBoardWidget(
-                userRole: 'Student',
-                userDept: _student?.department,
-                userYear: _student?.currentYearString,
+        slivers: [
+          // Transparent SliverAppBar with Welcome Widget
+          SliverAppBar(
+            expandedHeight: 200,
+            floating: false,
+            pinned: true,
+            backgroundColor: const Color(0xFFFFEB3B),
+            flexibleSpace: FlexibleSpaceBar(
+              background: SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: SlideTransition(
+                    position: _slideAnimation,
+                    child: FadeTransition(
+                      opacity: _fadeAnimation,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withOpacity(0.08),
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.school_rounded, color: Colors.brown.shade800, size: 14),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      "Student",
+                                      style: GoogleFonts.outfit(color: Colors.brown.shade800, fontSize: 12, fontWeight: FontWeight.w600),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            _getGreeting(),
+                            style: GoogleFonts.outfit(fontSize: 14, color: Colors.black54),
+                          ),
+                          Text(
+                            _student!.name,
+                            style: GoogleFonts.outfit(
+                              fontSize: 28,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.black87,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
-            const SizedBox(height: 20),
-            _buildQuickActionsTitle(),
-            _buildQuickActionsGrid(),
-            const SizedBox(height: 30),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildHeader() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(24),
-      decoration: const BoxDecoration(
-        color: Colors.white,
-      ),
-      child: SlideTransition(
-        position: _slideAnimation,
-        child: FadeTransition(
-          opacity: _fadeAnimation,
-          child: Row(
-            children: [
-              // Profile Icon
-              Container(
-                width: 60,
-                height: 60,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [Colors.blue.shade400, Colors.blue.shade700],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: BorderRadius.circular(16),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.blue.withOpacity(0.3),
-                      blurRadius: 8,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
-                child: const Icon(
-                  Icons.school_rounded,
-                  color: Colors.white,
-                  size: 32,
-                ),
-              ),
-              const SizedBox(width: 16),
-              // Text Content
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      _getGreeting(),
-                      style: GoogleFonts.outfit(
-                        color: Colors.black87,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w400,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      _student!.name,
-                      style: GoogleFonts.outfit(
-                        color: Colors.black,
-                        fontSize: 24,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      "Let's manage your profile",
-                      style: GoogleFonts.outfit(
-                        color: Colors.black54,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w400,
-                      ),
-                    ),
-                  ],
-                ),
+            iconTheme: const IconThemeData(color: Colors.black87),
+            actions: [
+              IconButton(
+                icon: const Icon(Icons.logout_rounded, color: Colors.black87),
+                onPressed: () async {
+                  await FirebaseAuth.instance.signOut();
+                  if (mounted) Navigator.pushNamedAndRemoveUntil(context, '/login', (route) => false);
+                },
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
 
+          // Profile Completion Alert
+          SliverToBoxAdapter(child: _buildProfileCompletionAlert()),
 
-  Widget _buildQuickActionsTitle() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 8.0),
-      child: Text(
-        "Quick Actions",
-        style: GoogleFonts.outfit(
-          fontSize: 20,
-          fontWeight: FontWeight.bold,
-          color: const Color(0xFF1A1C1E),
-        ),
-      ),
-    );
-  }
+          // Pending Task Alert
+          SliverToBoxAdapter(child: _buildPendingTaskAlert()),
 
-  Widget _buildQuickActionsGrid() {
-    return GridView.count(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      crossAxisCount: 2,
-      padding: const EdgeInsets.all(20),
-      mainAxisSpacing: 16,
-      crossAxisSpacing: 16,
-      childAspectRatio: 1.1,
-      children: [
-        _buildActionCard(
-          "Personal Info",
-          Icons.person_outline,
-          Colors.blue,
-          () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StudentDetailsForm())).then((_) => _loadStudentData()),
-        ),
-        _buildActionCard(
-          "Academic Performance",
-          Icons.auto_graph_outlined,
-          Colors.teal,
-          () => Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => AcademicPerformanceScreen(
-                studentId: FirebaseAuth.instance.currentUser!.uid,
+          // Performance Statistics
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 0, vertical: 10),
+              child: PerformanceStatistics(key: ValueKey("stats_${_student?.name}_${DateTime.now().second}")),
+            ),
+          ),
+          // Quick Actions - Horizontal Carousel
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    "Quick Actions",
+                    style: GoogleFonts.outfit(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.grey.shade800),
+                  ),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    height: 130,
+                    child: ListView(
+                      controller: _quickActionsScrollController,
+                      scrollDirection: Axis.horizontal,
+                      physics: const BouncingScrollPhysics(),
+                      children: [
+                        _buildActionCard("Personal Info", Icons.person_outline, Colors.blue,
+                            () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StudentDetailsForm())).then((_) => _loadStudentData())),
+                        const SizedBox(width: 12),
+                        _buildActionCard("Academic", Icons.auto_graph_outlined, Colors.teal,
+                            () => Navigator.push(context, MaterialPageRoute(builder: (_) => AcademicPerformanceScreen(studentId: FirebaseAuth.instance.currentUser!.uid)))),
+                        const SizedBox(width: 12),
+                        _buildActionCard("Semester", Icons.workspace_premium_outlined, Colors.orange,
+                            () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SemesterScreen(semesterName: "Semester 1")))),
+                        const SizedBox(width: 12),
+                        _buildActionCard("Resume", Icons.description_outlined, Colors.redAccent,
+                            () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ResumeBuilderScreen()))),
+                        const SizedBox(width: 12),
+                        _buildActionCard("Leave Mgmt", Icons.history_edu_outlined, Colors.indigo,
+                            () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StudentLeaveRequestScreen()))),
+                        const SizedBox(width: 12),
+                        _buildActionCard("Documents", Icons.folder_shared_outlined, Colors.amber.shade700,
+                            () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StudentTaskScreen()))),
+                        const SizedBox(width: 12),
+                        _buildActionCard("Appraisal", Icons.assessment_outlined, Colors.deepPurple,
+                            () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PerformanceAppraisalScreen()))),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
-        ),
-        _buildActionCard(
-          "Semester Marks", // GPA Calculation Screen
-          Icons.workspace_premium_outlined,
-          Colors.orange,
-          () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SemesterScreen(semesterName: "Semester 1"))),
-        ),
-        _buildActionCard(
-          "Resume Builder",
-          Icons.description_outlined,
-          Colors.redAccent,
-          () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ResumeBuilderScreen())),
-        ),
-        _buildActionCard(
-          "Leave Management",
-          Icons.history_edu_outlined,
-          Colors.indigo,
-          () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StudentLeaveRequestScreen())),
-        ),
-        _buildActionCard(
-          "Documents",
-          Icons.folder_shared_outlined,
-          Colors.amber,
-          () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StudentTaskScreen())),
-        ),
-        _buildActionCard(
-          "Appraisal",
-          Icons.assessment_outlined,
-          Colors.indigo,
-          () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PerformanceAppraisalScreen())),
-        ),
-      ],
+
+          // Notice Board Section
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    "Notice Board",
+                    style: GoogleFonts.outfit(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.grey.shade800),
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withOpacity(0.08),
+                          blurRadius: 20,
+                          offset: const Offset(0, 6),
+                          spreadRadius: 2,
+                        ),
+                      ],
+                    ),
+                    padding: const EdgeInsets.all(12),
+                    child: NoticeBoardWidget(
+                      userRole: 'Student',
+                      userDept: _student?.department,
+                      userYear: _student?.currentYearString,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          
+
+          const SliverToBoxAdapter(child: SizedBox(height: 30)),
+        ],
     );
   }
 
   Widget _buildActionCard(String title, IconData icon, Color color, VoidCallback onTap) {
     return Material(
-      color: Colors.transparent,
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(16),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(16),
         child: Container(
+          width: 100,
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
           decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(24),
-            boxShadow: [
-              BoxShadow(
-                color: color.withOpacity(0.1),
-                blurRadius: 20,
-                offset: const Offset(0, 10),
-              ),
-            ],
-            border: Border.all(color: color.withOpacity(0.05), width: 1),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: Colors.grey.shade200),
           ),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Container(
-                padding: const EdgeInsets.all(14),
+                padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [color.withOpacity(0.15), color.withOpacity(0.05)],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  shape: BoxShape.circle,
+                  color: color.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(12),
                 ),
-                child: Icon(icon, color: color, size: 28),
+                child: Icon(icon, color: color, size: 24),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 8),
               Text(
                 title,
+                style: GoogleFonts.outfit(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.grey.shade800),
                 textAlign: TextAlign.center,
-                style: GoogleFonts.outfit(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: const Color(0xFF1F2937),
-                ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
               ),
             ],
           ),
@@ -458,10 +433,8 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> with SingleTicker
             height: 200,
             width: double.infinity,
             decoration: const BoxDecoration(
-              color: Colors.blueAccent,
-              borderRadius: BorderRadius.only(
-                bottomLeft: Radius.circular(32),
-                bottomRight: Radius.circular(32),
+              gradient: LinearGradient(
+                colors: [Color(0xFFF57F17), Color(0xFFF9A825)],
               ),
             ),
             padding: const EdgeInsets.all(24),
@@ -500,17 +473,18 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> with SingleTicker
             ),
           ),
           const SizedBox(height: 24),
-          // Actions Grid Skeleton
+          // Actions Skeleton
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: GridView.count(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              crossAxisCount: 2,
-              mainAxisSpacing: 16,
-              crossAxisSpacing: 16,
-              childAspectRatio: 1.1,
-              children: List.generate(4, (index) => const Skeleton(borderRadius: 24)),
+            child: SizedBox(
+              height: 125,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                children: List.generate(4, (index) => Padding(
+                  padding: const EdgeInsets.only(right: 12),
+                  child: const Skeleton(height: 125, width: 100, borderRadius: 16),
+                )),
+              ),
             ),
           ),
         ],
@@ -541,7 +515,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> with SingleTicker
               MaterialPageRoute(builder: (_) => const StudentDetailsForm()),
             ).then((_) => _loadStudentData()),
             style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.blueAccent,
+              backgroundColor: const Color(0xFFF9A825),
               padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 12),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             ),
@@ -700,4 +674,3 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> with SingleTicker
     return pending;
   }
 }
-

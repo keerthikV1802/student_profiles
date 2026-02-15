@@ -5,6 +5,7 @@ import '../student_home.dart';
 import '../faculty_home.dart';
 import '../admin_home.dart';
 import '../principal_home.dart';
+import '../payment_editor_home.dart';
 import 'login_screen.dart';
 import '../../widgets/skeleton_loader.dart';
 
@@ -76,6 +77,8 @@ class AuthWrapper extends StatelessWidget {
                     return const AdminHome();
                   case 'principal':
                     return const PrincipalHome();
+                  case 'paymenteditor':
+                    return const PaymentEditorHome();
                   default:
                     return const LoginScreen();
                 }

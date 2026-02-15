@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import '../services/auth_service.dart';
 
 class CreateFacultyScreen extends StatefulWidget {
-  const CreateFacultyScreen({super.key});
+  final String? restrictedDepartment; // If set, locks dept for HOD
+
+  const CreateFacultyScreen({super.key, this.restrictedDepartment});
 
   @override
   State<CreateFacultyScreen> createState() => _CreateFacultyScreenState();
@@ -16,9 +20,62 @@ class _CreateFacultyScreenState extends State<CreateFacultyScreen> {
   final _passwordController = TextEditingController();
   final _deptController = TextEditingController();
   bool _isLoading = false;
+  bool _obscurePassword = true;
+
+  final List<String> _departments = [
+    "CSE", "ECE", "EEE", "MECH", "CIVIL", "BME", "IT", "AIDS", "Other"
+  ];
+  String? _selectedDept;
+
+  @override
+  void initState() {
+    super.initState();
+    // If HOD, lock department
+    if (widget.restrictedDepartment != null) {
+      _selectedDept = widget.restrictedDepartment;
+      _deptController.text = widget.restrictedDepartment!;
+    }
+  }
 
   Future<void> _handleCreate() async {
     if (!_formKey.currentState!.validate()) return;
+
+    // Show warning dialog
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            Icon(Icons.warning_amber_rounded, color: Colors.orange.shade700, size: 28),
+            const SizedBox(width: 10),
+            const Text("Important Notice", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+          ],
+        ),
+        content: const Text(
+          "Creating this account will log you out of your current session. "
+          "You will need to log in again with your own credentials to continue.",
+          style: TextStyle(fontSize: 14, height: 1.5),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text("Cancel", style: TextStyle(color: Colors.grey.shade600)),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.blue.shade700,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            child: const Text("Create & Logout", style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
 
     setState(() => _isLoading = true);
     try {
@@ -30,9 +87,13 @@ class _CreateFacultyScreenState extends State<CreateFacultyScreen> {
       );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("Faculty Account Created Successfully"), backgroundColor: Colors.green),
+          const SnackBar(content: Text("Faculty Account Created Successfully! Logging out..."), backgroundColor: Colors.green),
         );
-        Navigator.pop(context);
+        // Sign out and redirect to login
+        await FirebaseAuth.instance.signOut();
+        if (mounted) {
+          Navigator.pushNamedAndRemoveUntil(context, '/login', (route) => false);
+        }
       }
     } catch (e) {
       if (mounted) {
@@ -47,6 +108,8 @@ class _CreateFacultyScreenState extends State<CreateFacultyScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final bool isDeptLocked = widget.restrictedDepartment != null;
+
     return Scaffold(
       backgroundColor: Colors.grey.shade50,
       appBar: AppBar(
@@ -84,9 +147,9 @@ class _CreateFacultyScreenState extends State<CreateFacultyScreen> {
                     const SizedBox(height: 16),
                     _buildField(_emailController, "Institutional Email", Icons.email_outlined),
                     const SizedBox(height: 16),
-                    _buildField(_passwordController, "Default Password", Icons.lock_outline, obscure: true),
+                    _buildPasswordField(),
                     const SizedBox(height: 16),
-                    _buildField(_deptController, "Department", Icons.business_outlined),
+                    isDeptLocked ? _buildLockedDepartment() : _buildDropdown(),
                     const SizedBox(height: 30),
                     SizedBox(
                       width: double.infinity,
@@ -113,10 +176,9 @@ class _CreateFacultyScreenState extends State<CreateFacultyScreen> {
     );
   }
 
-  Widget _buildField(TextEditingController controller, String label, IconData icon, {bool obscure = false}) {
+  Widget _buildField(TextEditingController controller, String label, IconData icon) {
     return TextFormField(
       controller: controller,
-      obscureText: obscure,
       decoration: InputDecoration(
         labelText: label,
         prefixIcon: Icon(icon, color: Colors.blue.shade300, size: 20),
@@ -127,6 +189,84 @@ class _CreateFacultyScreenState extends State<CreateFacultyScreen> {
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       ),
       validator: (val) => val!.isEmpty ? "Required" : null,
+    );
+  }
+
+  Widget _buildPasswordField() {
+    return TextFormField(
+      controller: _passwordController,
+      obscureText: _obscurePassword,
+      decoration: InputDecoration(
+        labelText: "Default Password",
+        prefixIcon: Icon(Icons.lock_outline, color: Colors.blue.shade300, size: 20),
+        suffixIcon: IconButton(
+          icon: Icon(
+            _obscurePassword ? Icons.visibility_off_rounded : Icons.visibility_rounded,
+            color: Colors.grey.shade500,
+            size: 20,
+          ),
+          onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+        ),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade200)),
+        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade100)),
+        filled: true,
+        fillColor: Colors.grey.shade50,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      ),
+      validator: (val) {
+        if (val == null || val.isEmpty) return "Required";
+        if (val.length < 6) return "Password must be at least 6 characters";
+        return null;
+      },
+    );
+  }
+
+  Widget _buildLockedDepartment() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      decoration: BoxDecoration(
+        color: Colors.grey.shade100,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.grey.shade200),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.business_outlined, color: Colors.blue.shade300, size: 20),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              widget.restrictedDepartment!,
+              style: TextStyle(fontSize: 15, color: Colors.grey.shade800, fontWeight: FontWeight.w500),
+            ),
+          ),
+          Icon(Icons.lock_rounded, color: Colors.grey.shade400, size: 16),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDropdown() {
+    return DropdownButtonFormField<String>(
+      value: _selectedDept,
+      decoration: InputDecoration(
+        labelText: "Department",
+        prefixIcon: Icon(Icons.business_outlined, color: Colors.blue.shade300, size: 20),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade200)),
+        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade100)),
+        filled: true,
+        fillColor: Colors.grey.shade50,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      ),
+      items: _departments.map((dept) {
+        return DropdownMenuItem(value: dept, child: Text(dept));
+      }).toList(),
+      onChanged: (val) {
+        setState(() {
+          _selectedDept = val;
+          _deptController.text = val ?? '';
+        });
+      },
+      validator: (val) => val == null ? "Required" : null,
     );
   }
 }

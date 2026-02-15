@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:infinite_scroll_pagination/infinite_scroll_pagination.dart';
 import 'package:intl/intl.dart';
 import '../../widgets/skeleton_loader.dart';
 
@@ -26,17 +27,109 @@ class _StudentLeaveRequestScreenState extends State<StudentLeaveRequestScreen> w
 
   late TabController _tabController;
 
+  // Pagination
+  static const _pageSize = 10;
+  String _selectedStatus = 'All';
+  final List<String> _statuses = ['All', 'pending', 'approved', 'rejected'];
+  final PagingController<DocumentSnapshot?, Map<String, dynamic>> _pagingController =
+      PagingController(firstPageKey: null);
+
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
+    _pagingController.addPageRequestListener((pageKey) {
+      _fetchLeaveHistory(pageKey);
+    });
   }
 
   @override
   void dispose() {
     _tabController.dispose();
+    _pagingController.dispose();
     reasonController.dispose();
     super.dispose();
+  }
+
+  Future<void> _fetchLeaveHistory(DocumentSnapshot? pageKey) async {
+    final user = _auth.currentUser;
+    if (user == null) {
+      _pagingController.appendLastPage([]);
+      return;
+    }
+
+    try {
+      final fetchLimit = _pageSize * 3;
+      final bool hasStatusFilter = _selectedStatus != 'All';
+
+      debugPrint('📋 [LeaveHistory] _fetchPage called | pageKey: ${pageKey != null ? "cursor" : "null (first page)"} | status=$_selectedStatus');
+
+      List<Map<String, dynamic>> filteredItems = [];
+      DocumentSnapshot? currentCursor = pageKey;
+      bool isFirestoreExhausted = false;
+      int fetchRound = 0;
+
+      while (filteredItems.length < _pageSize && !isFirestoreExhausted) {
+        fetchRound++;
+
+        Query query = _db.collection('students').doc(user.uid).collection('leave_requests');
+        query = query.orderBy('requestedAt', descending: true).limit(fetchLimit);
+
+        if (currentCursor != null) {
+          query = query.startAfterDocument(currentCursor);
+        }
+
+        final snapshot = await query.get();
+
+        debugPrint('📋 [LeaveHistory] Round $fetchRound: fetched ${snapshot.docs.length} docs (limit=$fetchLimit)');
+
+        if (snapshot.docs.isEmpty) {
+          isFirestoreExhausted = true;
+          break;
+        }
+
+        if (snapshot.docs.length < fetchLimit) {
+          isFirestoreExhausted = true;
+        }
+
+        currentCursor = snapshot.docs.last;
+
+        for (final doc in snapshot.docs) {
+          final data = doc.data() as Map<String, dynamic>;
+
+          // Status filter (case-insensitive)
+          if (hasStatusFilter) {
+            final status = (data['status'] ?? 'pending').toString().toLowerCase();
+            if (status != _selectedStatus.toLowerCase()) continue;
+          }
+
+          filteredItems.add(data);
+        }
+
+        debugPrint('📋 [LeaveHistory] Round $fetchRound: after filter => ${filteredItems.length} matched | exhausted=$isFirestoreExhausted');
+
+        if (!hasStatusFilter) break;
+
+        if (fetchRound >= 5) {
+          isFirestoreExhausted = true;
+          break;
+        }
+      }
+
+      debugPrint('📋 [LeaveHistory] Final: ${filteredItems.length} items | isLastPage=$isFirestoreExhausted');
+
+      if (isFirestoreExhausted) {
+        _pagingController.appendLastPage(filteredItems);
+      } else {
+        final pageItems = filteredItems.length > _pageSize
+            ? filteredItems.sublist(0, _pageSize)
+            : filteredItems;
+        _pagingController.appendPage(pageItems, currentCursor);
+      }
+    } catch (error) {
+      debugPrint('❌ [LeaveHistory] _fetchPage error: $error');
+      _pagingController.error = error;
+    }
   }
 
   Future<void> submitLeave() async {
@@ -94,6 +187,7 @@ class _StudentLeaveRequestScreenState extends State<StudentLeaveRequestScreen> w
           const SnackBar(content: Text("Leave request submitted successfully!"), backgroundColor: Colors.green),
         );
         _resetForm();
+        _pagingController.refresh(); // Refresh leave history
         _tabController.animateTo(1); // Switch to history tab
       }
     } catch (e) {
@@ -252,26 +346,88 @@ class _StudentLeaveRequestScreenState extends State<StudentLeaveRequestScreen> w
     final user = _auth.currentUser;
     if (user == null) return const Center(child: Text("Not Logged In"));
 
-    return StreamBuilder<QuerySnapshot>(
-      stream: _db.collection("students").doc(user.uid).collection("leave_requests").orderBy("requestedAt", descending: true).snapshots(),
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return ListView.builder(itemCount: 5, itemBuilder: (_, __) => const SkeletonListTile());
-        }
-        if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-          return _buildEmptyHistory();
-        }
-
-        final requests = snapshot.data!.docs;
-        return ListView.builder(
-          padding: const EdgeInsets.all(16),
-          itemCount: requests.length,
-          itemBuilder: (context, index) {
-            final data = requests[index].data() as Map<String, dynamic>;
-            return _buildHistoryCard(data);
-          },
-        );
-      },
+    return Column(
+      children: [
+        // Status Filter Chips
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: SizedBox(
+            height: 36,
+            child: ListView.builder(
+              scrollDirection: Axis.horizontal,
+              itemCount: _statuses.length,
+              itemBuilder: (context, index) {
+                final status = _statuses[index];
+                final isSelected = _selectedStatus == status;
+                final Color chipColor = status == 'approved'
+                    ? Colors.green
+                    : status == 'rejected'
+                        ? Colors.red
+                        : status == 'pending'
+                            ? Colors.orange
+                            : Colors.blueAccent;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: FilterChip(
+                    selected: isSelected,
+                    label: Text(
+                      status == 'All' ? 'All' : status[0].toUpperCase() + status.substring(1),
+                      style: GoogleFonts.outfit(fontSize: 12),
+                    ),
+                    selectedColor: chipColor,
+                    checkmarkColor: Colors.white,
+                    labelStyle: TextStyle(color: isSelected ? Colors.white : Colors.grey.shade700),
+                    backgroundColor: Colors.grey.shade100,
+                    onSelected: (_) {
+                      setState(() => _selectedStatus = status);
+                      debugPrint('🔍 [LeaveHistory] Status filter changed: $_selectedStatus');
+                      _pagingController.refresh();
+                    },
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+        // Paginated Leave List
+        Expanded(
+          child: PagedListView<DocumentSnapshot?, Map<String, dynamic>>(
+            pagingController: _pagingController,
+            padding: const EdgeInsets.all(16),
+            builderDelegate: PagedChildBuilderDelegate<Map<String, dynamic>>(
+              itemBuilder: (context, data, index) => _buildHistoryCard(data),
+              firstPageProgressIndicatorBuilder: (_) => Column(
+                children: List.generate(5, (_) => const Padding(
+                  padding: EdgeInsets.only(bottom: 12),
+                  child: SkeletonListTile(),
+                )),
+              ),
+              newPageProgressIndicatorBuilder: (_) => const Center(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: CircularProgressIndicator(),
+                ),
+              ),
+              noItemsFoundIndicatorBuilder: (_) => _buildEmptyHistory(),
+              firstPageErrorIndicatorBuilder: (_) => Center(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.error_outline, size: 48, color: Colors.red.shade300),
+                    const SizedBox(height: 12),
+                    Text('Error loading history', style: GoogleFonts.outfit(color: Colors.red)),
+                    const SizedBox(height: 8),
+                    TextButton(
+                      onPressed: () => _pagingController.retryLastFailedRequest(),
+                      child: const Text('Retry'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 

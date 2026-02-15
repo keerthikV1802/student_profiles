@@ -10,6 +10,7 @@ import '../student_home.dart';
 import '../faculty_home.dart';
 import '../admin_home.dart';
 import '../principal_home.dart';
+import '../payment_editor_home.dart';
 import '../../widgets/skeleton_loader.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -19,7 +20,7 @@ class LoginScreen extends StatefulWidget {
   State<LoginScreen> createState() => _LoginScreenState();
 }
 
-class _LoginScreenState extends State<LoginScreen> {
+class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStateMixin {
   final _auth = AuthService();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
@@ -28,10 +29,41 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _obscurePassword = true;
   bool _rememberMe = false;
 
+  // Animated loader
+  late AnimationController _loaderController;
+  late Animation<double> _pulseAnimation;
+  late Animation<double> _fadeAnimation;
+
   @override
   void initState() {
     super.initState();
     _loadRememberMe();
+
+    _loaderController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1200),
+    );
+    _pulseAnimation = Tween<double>(begin: 0.85, end: 1.15).animate(
+      CurvedAnimation(parent: _loaderController, curve: Curves.easeInOut),
+    );
+    _fadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
+      CurvedAnimation(parent: _loaderController, curve: const Interval(0.0, 0.3, curve: Curves.easeIn)),
+    );
+    _loaderController.addStatusListener((status) {
+      if (status == AnimationStatus.completed) {
+        _loaderController.reverse();
+      } else if (status == AnimationStatus.dismissed) {
+        _loaderController.forward();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _loaderController.dispose();
+    _emailController.dispose();
+    _passwordController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadRememberMe() async {
@@ -50,6 +82,7 @@ class _LoginScreenState extends State<LoginScreen> {
       _loading = true;
       _errorMessage = null;
     });
+    _loaderController.forward();
 
     final email = _emailController.text.trim();
     final password = _passwordController.text.trim();
@@ -67,7 +100,7 @@ class _LoginScreenState extends State<LoginScreen> {
         
         // 2. Bypass check for admin, faculty, and principal
         bool isStaff = data != null && 
-            (data['role'] == 'admin' || data['role'] == 'faculty' || data['role'] == 'principal');
+            (data['role'] == 'admin' || data['role'] == 'faculty' || data['role'] == 'principal' || data['role'] == 'paymenteditor');
 
         if (!user.emailVerified && !isStaff) {
           // Email not verified and NOT an admin/staff
@@ -106,7 +139,10 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
             );
           }
-          if (mounted) setState(() => _loading = false);
+          if (mounted) {
+            _loaderController.reset();
+            setState(() => _loading = false);
+          }
           return; 
         }
 
@@ -147,6 +183,12 @@ class _LoginScreenState extends State<LoginScreen> {
                 MaterialPageRoute(builder: (_) => const PrincipalHome()),
               );
               break;
+            case "paymenteditor":
+              Navigator.pushReplacement(
+                context,
+                MaterialPageRoute(builder: (_) => const PaymentEditorHome()),
+              );
+              break;
             default:
               if (mounted) setState(() => _errorMessage = "Unknown role detected.");
           }
@@ -164,7 +206,10 @@ class _LoginScreenState extends State<LoginScreen> {
       if (mounted) setState(() => _errorMessage = error);
     }
 
-    if (mounted) setState(() => _loading = false);
+    if (mounted) {
+      _loaderController.reset();
+      setState(() => _loading = false);
+    }
   }
 
   @override
@@ -365,22 +410,13 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                             elevation: 2,
                           ),
-                          child: _loading
-                              ? const SizedBox(
-                                  height: 24,
-                                  width: 24,
-                                  child: CircularProgressIndicator(
-                                    color: Colors.white,
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Text(
-                                  "Login",
-                                  style: TextStyle(
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
+                          child: Text(
+                            "Login",
+                            style: GoogleFonts.outfit(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                         ),
                       ),
                       const SizedBox(height: 24),
@@ -415,6 +451,73 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
             ),
           ),
+          // ============= ANIMATED LOGIN OVERLAY =============
+          if (_loading)
+            AnimatedBuilder(
+              animation: _loaderController,
+              builder: (context, child) {
+                return Container(
+                  color: Colors.black.withOpacity(0.7 * _fadeAnimation.value),
+                  child: Opacity(
+                    opacity: _fadeAnimation.value.clamp(0.0, 1.0),
+                    child: Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          // Pulsing icon
+                          Transform.scale(
+                            scale: _pulseAnimation.value,
+                            child: Container(
+                              width: 90,
+                              height: 90,
+                              decoration: BoxDecoration(
+                                color: Colors.white.withOpacity(0.15),
+                                shape: BoxShape.circle,
+                                border: Border.all(color: Colors.white.withOpacity(0.3), width: 2),
+                              ),
+                              child: const Icon(
+                                Icons.school_rounded,
+                                size: 44,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 32),
+                          // Animated dots loader
+                          SizedBox(
+                            width: 48,
+                            height: 48,
+                            child: CircularProgressIndicator(
+                              color: Colors.white,
+                              strokeWidth: 3,
+                              value: null,
+                            ),
+                          ),
+                          const SizedBox(height: 24),
+                          Text(
+                            "Signing you in...",
+                            style: GoogleFonts.outfit(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white,
+                              letterSpacing: 0.5,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            "Please wait a moment",
+                            style: GoogleFonts.outfit(
+                              fontSize: 14,
+                              color: Colors.white.withOpacity(0.6),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
         ],
       ),
     );
